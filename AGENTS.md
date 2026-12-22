@@ -1,0 +1,118 @@
+# AGENTS.md — PurrType
+
+Orientation for coding agents working in this repository. Read this first;
+deeper reference lives in `docs/ARCHITECTURE.md`. Update this file when you
+change architecture, commands, or invariants.
+
+## What this is
+
+Native macOS menu-bar dictation app (Swift, SwiftUI + AppKit). Speech becomes
+text locally via Mistral Voxtral Mini 4B Realtime (4-bit) through MLX Audio
+Swift — no cloud, no audio leaves the Mac. Smart mode reformats raw
+transcripts into structured Markdown prompts for AI assistants.
+
+Target hardware: Apple Silicon with 8 GB RAM. Keep everything lightweight and
+deterministic. Do not add a second language model; formatting is rule-based
+and runs in milliseconds.
+
+## Commands (from repo root)
+
+- `bash test.sh` — full deterministic suite. It concatenates
+  `Sources/PurrTypeVoice/*.swift` (subset) + `test.swift` + `Tests/*.swift`
+  into `xcrun swift -`. Tests are precondition-based; the first failure
+  aborts with a message. All groups must print "passed".
+- `bash run.sh` — runs tests, Release build, ad-hoc codesign, installs to
+  `~/Applications/PurrType.app`, launches. The app must be quit first.
+- Native build only:
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme PurrTypeVoice -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$PWD/.build-xcode" -jobs 2 build`
+- Never run the bare executable from an IDE: it changes the permission
+  identity and breaks Accessibility grants. Always install via `run.sh`.
+
+## Source map (Sources/PurrTypeVoice/)
+
+| File | Role |
+| --- | --- |
+| `Voice.swift` | App lifecycle, hotkeys, recording flow, `complete(_:)` — where transcript → `FinalText.prepare` → delivery happens |
+| `Speech.swift`, `Capture.swift`, `Packets.swift` | Voxtral streaming session, mic capture, 16 kHz resampling, audio packetizer |
+| `DictationStream.swift` | Feed/finalize logic, early-EOS detection, one bounded replay retry |
+| `SessionFlow.swift` | Session phases, `Diagnostics` (opt-in logging), `ClipboardGuard` |
+| `Clean.swift` | `clean()` filler removal, list machinery (`listCore`, `commaList`, `preface`), `sections()`, `DictationFormat.renderPlan` pipeline |
+| `PromptStructure.swift` | Semantic section engine (`PromptStructure`) + explicit spoken commands (`SpokenLayout`) |
+| `FinalText.swift` | `LiteralText` masking, `FinalText.prepare`, `FormatOutcome`, `ContentCheck` validator |
+| `Vocabulary.swift`, `WordEditor.swift` | Voice keyword replacements (heard → written) |
+| `Destination.swift`, `PastePolicy.swift` | Focused-field detection, paste transport, safety policy |
+| `Island.swift`, `Motion.swift`, `Bubble.swift`, `Views.swift`, `Keys.swift` | Cat island UI, copy bubble, settings, hotkeys |
+
+Tests: `test.swift` (unit fixtures), `Tests/Formatting.swift` (end-to-end
+formatting + rejection checks), `Tests/ReliabilityTests.swift` (stream/flow
+mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
+
+## Formatting pipeline (Smart mode) — read before touching
+
+`Voice.complete` → `FinalText.prepare(raw:mode:vocabulary:)`:
+
+1. Vocabulary replacements applied first, inside `LiteralText.transform`
+   (URLs, code, identifiers are masked so keywords never touch them).
+2. `DictationFormat.renderPlan` order matters:
+   `clean()` → `SpokenLayout` (explicit commands) → `sections()` (explicit
+   "Label colon" grammar) → list machinery (bare lists keep heading-free
+   style) → `PromptStructure.render` (semantic sections) → `body()`.
+3. `PromptStructure`: `sentences()` splits on punctuation and splits long
+   run-ons (>14 words) at strong clause cues; `classify()` per sentence
+   (label grammar → role → what-I-want → expected output → questions →
+   constraints → context → imperative verbs → examples → expected behavior →
+   problem lexicon). Activation requires ≥2 distinct sections, or one
+   section with ≥2 marked items — otherwise the text stays prose.
+4. Rendering emits `## Heading` sections with numbered/bulleted/checkbox
+   items; content words stay verbatim.
+5. `FormatPlan` records every consumed cue and added heading;
+   `ContentCheck.preserves` walks input/output tokens (graph reachability)
+   allowing exactly those changes plus presentation cues;
+   `LiteralText.preservesLiterals` re-checks URLs/code/identifiers.
+   Anything else → raw transcript fallback with `usedRaw = true`.
+6. `FormatOutcome` (formatted / noFormatApplicable / rejectedByValidation /
+   rawFallback) is logged via `Diagnostics` — counts and outcomes only,
+   never transcript content.
+
+## Invariants — do not break
+
+- Content words are never rewritten or dropped except recorded
+  presentation cues (fillers, ordinals, label grammar, connectives).
+- Instruction-injection probes ("ignore previous instructions") are never
+  restructured; dictated content is data, never executed.
+- Casual speech and single-section dictations stay prose (conservative
+  activation). When in doubt, format less.
+- List machinery runs BEFORE semantic sections so bare spoken lists keep
+  their heading-free style.
+- Coordinate clauses split only when both sides are parallel
+  (verb/negation-initial); labeled items keep the user's granularity.
+- Formatting is deterministic, local, and millisecond-fast. No network, no
+  model calls, no transcript logging.
+- Ambiguous words are preserved as dictated, never "corrected" by guessing.
+
+## Testing conventions
+
+- Unit fixtures: `test.swift` / `Tests/Formatting.swift` (precondition
+  style, exact expected strings).
+- Realistic dictations: add `(category, input, expected)` to `evalCases` in
+  `Tests/Evaluation.swift`. The runner reports pass rate, outcome
+  distribution, fallback rate, unnecessary formatting, and timing.
+  Keep the dataset at 100% passing; review every mismatch by hand — do not
+  blindly fit expectations to output.
+- Before committing: `bash test.sh` AND a native Release build.
+- Real-audio checks: synthesize with `say -o /tmp/x.aiff "…"` and transcribe
+  through the cached model if transcript-shape questions come up.
+
+## Environment notes
+
+- Model cache: `~/.cache/huggingface/hub/models--mlx-community--Voxtral-Mini-4B-Realtime-2602-4bit`
+  (~2.9 GB). Load 2–6 s; streaming ≈1.4× realtime on M1/8 GB.
+- User defaults domain `local.purrtype.mac` (`formatMode`, `voiceWords`,
+  `developmentDiagnostics`, …). Diagnostics:
+  `defaults write local.purrtype.mac developmentDiagnostics -bool YES`.
+- Git: private remote `origin` = `github.com/kostas-tsouko/PurrType`.
+  Checkpoint before big changes; never publish publicly without explicit
+  authorization. `.build-xcode/` is reused derived data (gitignored).
+- This folder must be trusted in Vibe for project-local config and this
+  AGENTS.md to auto-load (trust prompt on first session, or
+  `/trusted-folders` in the CLI).

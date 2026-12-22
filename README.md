@@ -17,6 +17,8 @@ The build uses Apple silicon Xcode, Swift 6.3 and the Metal toolchain. It runs t
 
 Quit the running app before building changed code. Use ⇧⌘B in VS Code, or use these commands from the same folder.
 
+New sessions (human or agent) should read `AGENTS.md` first — it maps the source tree, commands, formatting pipeline and invariants; `docs/ARCHITECTURE.md` has the deep reference.
+
     cd ~/Developer/PurrType
     bash test.sh
     bash run.sh
