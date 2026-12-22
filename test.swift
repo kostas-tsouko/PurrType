@@ -193,3 +193,13 @@ for (input,expected) in promptCases {
     precondition(output == expected, "Unexpected prompt \(input) → \(output)")
 }
 print("Prompt layout checks passed.")
+let vocab = Vocabulary([VoiceWord(heard:"purr",written:"Cat"),VoiceWord(heard:"purr type",written:"PurrType"),
+                        VoiceWord(heard:"jajiki",written:"Tzatziki"), VoiceWord(heard:"dollar",written:"$1"),
+                        VoiceWord(heard:"Cat",written:"Kitten"),VoiceWord(heard:"όνομα",written:"Κώστας")])
+precondition(VoiceWord.phrase("  Purr  type. ") == "Purr type")
+precondition(vocab.apply("Purr type, purr and purring. Jajiki!",mode:"smart") == "PurrType, Cat and purring. Tzatziki!")
+precondition(vocab.apply("DOLLAR. Όνομα.",mode:"clean") == "$1. Κώστας.")
+precondition(vocab.apply("Purr type",mode:"verbatim") == "Purr type")
+precondition(vocab.apply("https://purr.app purr@site.com",mode:"smart") == "https://purr.app purr@site.com")
+precondition(vocab.apply("I use " + "\u{60}purr\u{60}",mode:"smart") == "I use " + "\u{60}purr\u{60}")
+print("Voice keyword, case, boundary, URL and verbatim checks passed.")

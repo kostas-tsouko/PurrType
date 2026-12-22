@@ -74,6 +74,11 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prefs.checkAccess = { [weak self] in self?.refresh() }
         prefs.pasteTest = { [weak self] in self?.testPaste() }
         prefs.test = { [weak self] in self?.begin(held:false,manual:true) }
+        prefs.recordWord = { [weak self] in
+            guard let self else { return }
+            if self.prefs.learning { self.finish() }
+            else { self.begin(held:false,manual:true,learn:true) }
+        }
         prefs.login = { [weak self] in self?.login() }
         bar.button?.image = NSImage(systemSymbolName:"cat.fill",accessibilityDescription:"PurrType")
         if bar.button?.image == nil { bar.button?.title = "PT" }
@@ -298,7 +303,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func begin(held:Bool,manual:Bool) {
+    private func begin(held:Bool,manual:Bool,learn:Bool = false) {
         guard current == nil else { return }
         pasteTestJob?.cancel()
         pasteTestJob = nil
@@ -314,6 +319,11 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         catch { prefs.feedback = error.localizedDescription; settings(); return }
         let id = UUID()
         current = id
+        prefs.learning = learn
+        if learn {
+            prefs.heard = ""
+            prefs.wordHint = "Listening for up to 5 seconds. Press Stop when ready."
+        }
         mic = input
         hold = held
         limited = false
@@ -377,7 +387,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if manual {
-            setup.orderOut(nil)
+            if !learn { setup.orderOut(nil) }
             Task {
                 try? await Task.sleep(nanoseconds:5_000_000_000)
                 if current == id && mic != nil { finish() }
@@ -405,6 +415,10 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func finish() {
         guard let input = mic else { return }
         stopped = now
+        if prefs.learning {
+            prefs.wordProcessing = true
+            prefs.wordHint = "Listening finished. Checking the spelling…"
+        }
         hold = false
         mic = nil
         input.stop()
@@ -414,6 +428,11 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func endSession() {
         timer?.invalidate()
         timer = nil
+        if prefs.learning {
+            prefs.learning = false
+            prefs.wordProcessing = false
+            prefs.wordHint = ""
+        }
         current = nil
         destination = nil
         originPID = nil
@@ -433,7 +452,16 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func complete(_ output:Transcription) async {
         guard let id = current, let end = stopped else { discard(); return }
-        let text = DictationFormat.render(output.text,mode:defaults.string(forKey:"formatMode") ?? "smart")
+        if prefs.learning {
+            let heard = VoiceWord.phrase(output.text)
+            endSession()
+            resetUI()
+            prefs.heard = heard
+            prefs.wordHint = heard.isEmpty ? "No speech detected. Try again." : "Check what Voxtral heard before saving."
+            return
+        }
+        let mode = defaults.string(forKey:"formatMode") ?? "smart"
+        let text = prefs.vocabulary.apply(DictationFormat.render(output.text,mode:mode),mode:mode)
         guard !text.isEmpty else { endSession(); flash("No speech"); return }
         refresh()
         let outcome: Delivery

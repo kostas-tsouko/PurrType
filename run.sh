@@ -27,7 +27,7 @@ ensure_quit() {
 }
 ensure_quit
 echo 'Checking cleanup, packet boundaries and microphone sample conversion…'
-cat Sources/PurrTypeVoice/{Clean,Packets,Capture,Motion,PastePolicy}.swift test.swift | xcrun swift -swift-version 5 -
+cat Sources/PurrTypeVoice/{Clean,Packets,Capture,Motion,Vocabulary,PastePolicy}.swift test.swift | xcrun swift -swift-version 5 -
 derived="$PWD/.build-xcode"
 for prior in "$HOME/PurrType-043" "$HOME/PurrType-042" "$HOME/PurrType-041" "$HOME/PurrType" "$HOME/PurrType-Live" "$HOME/PurrType-Voice-021"; do
     if [[ -d "$prior/.build-xcode/SourcePackages/checkouts/mlx-audio-swift" ]] && cmp -s Package.swift "$prior/Package.swift" && [[ ! -L "$prior/.build-xcode" ]]; then

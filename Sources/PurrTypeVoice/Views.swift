@@ -15,6 +15,20 @@ final class Preferences: ObservableObject {
     var pasteTest: (() -> Void)?
     @Published var shortcutOK = true
     @Published var last = ""
+    @Published var heard = ""
+    @Published var wordHint = ""
+    @Published var learning = false
+    @Published var wordProcessing = false
+    var recordWord:(() -> Void)?
+    @Published var words = VoiceWord.load() {
+        didSet {
+            if let data = try? JSONEncoder().encode(words) {
+                UserDefaults.standard.set(data,forKey:"voiceWords")
+            }
+            vocabulary = Vocabulary(words)
+        }
+    }
+    private(set) var vocabulary = Vocabulary(VoiceWord.load())
     @Published var feedback = ""
     @Published var alternate = UserDefaults.standard.bool(forKey:"alternate") {
         didSet { UserDefaults.standard.set(alternate,forKey:"alternate"); changed?() }
@@ -66,6 +80,7 @@ struct Setup: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Toggle("Tap to start, tap again to stop",isOn:$toggle)
             }.padding(14).background(Color.purple.opacity(0.10),in:RoundedRectangle(cornerRadius:14))
+            WordEditor(prefs:prefs)
             HStack {
                 Label("Microphone",systemImage:"mic.fill")
                 Spacer()
@@ -136,6 +151,14 @@ struct Setup: View {
                 Text("For “No focused control”, AXGroup or AXWebArea. Only the same active ChatGPT window can receive Paste. Check your cursor first. This can replace a selection or paste into another control. Avoid terminals and private fields.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+            DisclosureGroup("Smart formatting examples") {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("Task colon Fix login. Constraints colon Keep OAuth. Output format colon A diff.")
+                    Text("Current behavior colon Nothing happens. Expected behavior colon Paste once.")
+                    Text("Checklist colon First build then run tests.")
+                    Text("Bullet point Swift. Bullet point React.")
+                }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
             Toggle("Try native typing before Paste",isOn:$nativeFirst)
             Toggle("Always show copy bubble (disable typing and paste)",isOn:$review)
             Toggle("Reduce motion",isOn:$reduced)
