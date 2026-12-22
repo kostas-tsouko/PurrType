@@ -52,30 +52,58 @@ enum LiteralText {
     }
 }
 
+// Why the finalized text is what it is. Logged through Diagnostics without
+// any transcription content, and surfaced by the evaluation runner.
+enum FormatOutcome: String, Equatable {
+    case formatted             // structure was applied and validated
+    case noFormatApplicable    // no rule applied; text passed through (cleaned)
+    case rejectedByValidation  // formatting changed content; raw transcript kept
+    case rawFallback           // formatter failed or returned empty; raw kept
+}
+
 struct FinalText {
     let raw: String
     let text: String
     let usedRaw: Bool
+    let outcome: FormatOutcome
 
     static func prepare(raw:String, mode:String, vocabulary:Vocabulary,
-                        formatter:(String,String) throws -> String = DictationFormat.render) -> FinalText {
-        if mode == "verbatim" { return FinalText(raw:raw,text:raw,usedRaw:false) }
+                        formatter:((String,String) throws -> String)? = nil) -> FinalText {
+        if mode == "verbatim" {
+            return FinalText(raw:raw,text:raw,usedRaw:false,outcome:.noFormatApplicable)
+        }
         let replaced = LiteralText.transform(raw,commands:false) { vocabulary.apply($0,mode:mode) }
-        let fallback = FinalText(raw:raw,text:raw,usedRaw:true)
-        guard let output = try? formatter(replaced,mode),
-              !output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-              LiteralText.preservesLiterals(replaced,output),
-              ContentCheck.preserves(replaced,output) else { return fallback }
-        return FinalText(raw:raw,text:output,usedRaw:false)
+        let output: String
+        let plan: FormatPlan
+        do {
+            if let formatter {
+                output = try formatter(replaced,mode)
+                plan = FormatPlan()
+            } else {
+                let rendered = DictationFormat.renderPlan(replaced,mode:mode)
+                output = rendered.text
+                plan = rendered.plan
+            }
+        } catch {
+            return FinalText(raw:raw,text:raw,usedRaw:true,outcome:.rawFallback)
+        }
+        guard !output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
+            return FinalText(raw:raw,text:raw,usedRaw:true,outcome:.rawFallback)
+        }
+        guard LiteralText.preservesLiterals(replaced,output),
+              ContentCheck.preserves(replaced,output,plan:plan) else {
+            return FinalText(raw:raw,text:raw,usedRaw:true,outcome:.rejectedByValidation)
+        }
+        return FinalText(raw:raw,text:output,usedRaw:false,
+                         outcome: output == replaced ? .noFormatApplicable : .formatted)
     }
 }
 
 // Compare ordered lexical content including duplicates and numbers. Only
-// accepted presentation cues and label grammar may be consumed. A mismatch
-// always goes to review with the untouched original.
+// presentation cues and engine-recorded plan phrases may be consumed or
+// added; any other mismatch sends the untouched original to review.
 enum ContentCheck {
     private static let lexical = try! NSRegularExpression(pattern:#"[\p{L}\p{M}\p{N}_]+(?:['’][\p{L}\p{M}]+)*|[=<>+%$@/\\]+"#)
-    private static let labels = #"issue|task|constraint|goal|objective|requirement|example|question|step|technical requirements?|acceptance criteria|expected behavio[u]?r|actual behavio[u]?r|current behavio[u]?r|problem|solution|pros?|cons?|advantage|disadvantage|steps to reproduce|bug report|checklist"#
     private static func tokens(_ text:String) -> [String] {
         let ns = text as NSString
         return lexical.matches(in:text,range:NSRange(location:0,length:ns.length)).map {
@@ -83,40 +111,72 @@ enum ContentCheck {
         }
     }
 
-    static func preserves(_ input:String,_ result:String) -> Bool {
-        if input == result { return true }
-        var source = LiteralText.transform(input,commands:false,clean)
-        var output = result
-        if output.contains("\n") || output.hasPrefix("1. ") {
-            source = source.replacingOccurrences(of:#"(?im)^\d+\. "#,with:"",options:.regularExpression)
-            output = output.replacingOccurrences(of:#"(?m)^\d+\. "#,with:"",options:.regularExpression)
-            source = source.replacingOccurrences(of:#"(?i)(?:^|(?<=[.!?])\s+)(?:and then |then )?(?:the |our |my )?(?:(?:first|second|third|fourth|fifth|sixth) )?(?:"# + labels + #") (?:is|are|would be) (?:that )?"#,with:" ",options:.regularExpression)
-            source = source.replacingOccurrences(of:#"(?i)(?:^|(?<=[.!?])\s+)make sure you (?=don['’]t\b|do not\b|never\b)"#,with:" ",options:.regularExpression)
-            output = output.replacingOccurrences(of:#"(?im)^(?:"# + labels + #"|issues|tasks|steps|questions|examples|constraints|requirements):\n"#,with:" ",options:.regularExpression)
-            if output.hasPrefix("Shopping list\n") {
-                source = source.replacingOccurrences(of:#"(?i)^.*?(?:following is the list|supermarket list|shopping list|grocery list|list of supermarket)[.:,]\s+"#,with:"Shopping list ",options:.regularExpression)
-            }
+    // Presentation cues that never carry meaning in this app's grammar:
+    // hesitation fillers and spoken formatting commands.
+    private static let globalDrops: [String] = [
+        "um","uh","ah","erm","hmm",
+        "sub bullet point","sub bullet","sub-bullet","bullet point","check box","checkbox",
+        "new paragraph","new line","new section","numbered list","end list","heading","colon",
+        "start code block","open code block","code block","end code block","open quote","close quote",
+        "start bold","bold","end bold","first","firstly","and then","then","second","secondly","third",
+        "thirdly","fourth","fifth","sixth","next","after that","lastly","finally"
+    ]
+    // Connectives that are only droppable when the output is actually
+    // restructured (lists, headings), never in plain prose.
+    private static let structuredDrops: [String] = ["and","it's","it’s","it is"]
+    private static let startDrops: Set<String> = ["okay","ok","so","well","basically","um","uh","ah","erm"]
+
+    static func preserves(_ input:String, _ output:String, plan:FormatPlan = FormatPlan()) -> Bool {
+        if input == output { return true }
+        var source = input
+        let result = output
+        // The grocery lead-in rewrite is a fixed presentation rule of the
+        // list path; mirror it on the source side before comparing.
+        if result.hasPrefix("Shopping list\n") {
+            source = source.replacingOccurrences(
+                of:#"(?i)^.*?(?:following is the list|supermarket list|shopping list|grocery list|list of supermarket)[.:,]\s+"#,
+                with:"Shopping list ",options:.regularExpression)
         }
+        // List markers are presentation; strip them before comparing tokens.
+        source = source.replacingOccurrences(of:#"(?m)^\d+\. "#,with:"",options:.regularExpression)
+        let stripped = result.replacingOccurrences(of:#"(?m)^\d+\. "#,with:"",options:.regularExpression)
         let expected = tokens(source)
-        let actual = tokens(output)
-        var i = 0, j = 0
-        let cues = ["sub bullet point","sub bullet","sub-bullet","bullet point","check box","checkbox",
-                    "new paragraph","new line","new section","numbered list","end list","heading","colon",
-                    "start code block","open code block","code block","end code block","open quote","close quote",
-                    "start bold","bold","end bold","first","firstly","and then","then","second","secondly","third",
-                    "thirdly","fourth","fifth","sixth","next","after that","lastly","finally","it's","it’s","it is","and"]
-        let permitted = cues.map { $0.components(separatedBy:" ") }
-        while i < expected.count {
-            if j < actual.count && expected[i] == actual[j] { i += 1; j += 1; continue }
-            if i == 0 && (["okay","ok","so","well","basically"].contains(expected[i]) || expected.starts(with:["you","know"])) {
-                i += expected.starts(with:["you","know"]) ? 2 : 1
-                continue
+        let actual = tokens(stripped)
+        guard expected.count * actual.count <= 4_000_000 else { return false }
+        let structured = result.contains("\n") || result.contains("**") || result.contains("“") ||
+            result.contains("\u{60}\u{60}\u{60}")
+        var drops = (globalDrops + plan.drops).map(tokens).filter { !$0.isEmpty }
+        if structured { drops += structuredDrops.map(tokens).filter { !$0.isEmpty } }
+        let adds = plan.adds.map(tokens).filter { !$0.isEmpty }
+
+        // Graph reachability over (input index, output index): advance on equal
+        // tokens, skip an allowed drop on the input side, or skip an allowed
+        // add (recorded heading) on the output side.
+        var visited = Set<UInt64>()
+        var stack = [(0,0)]
+        while let (i,j) = stack.popLast() {
+            if i == expected.count && j == actual.count { return true }
+            let key = UInt64(i) << 32 | UInt64(j)
+            if visited.contains(key) { continue }
+            visited.insert(key)
+            if i < expected.count && j < actual.count && expected[i] == actual[j] {
+                stack.append((i+1,j+1))
             }
-            guard (output.contains("\n") || output.hasPrefix("## ") || output.hasPrefix("- ") || result.hasPrefix("1. ") || output.contains("**") || output.contains("“") || output.contains("\u{60}\u{60}\u{60}")),
-                  j < actual.count || ["end","close"].contains(expected[i]),
-                  let match = permitted.first(where:{ expected[i...].starts(with:$0) }) else { return false }
-            i += match.count
+            if i < expected.count {
+                if i == 0 && startDrops.contains(expected[i]) { stack.append((i+1,j)) }
+                if i == 0 && expected.count >= 2 && expected[0] == "you" && expected[1] == "know" {
+                    stack.append((i+2,j))
+                }
+                for drop in drops where expected[i...].starts(with: drop) {
+                    stack.append((i + drop.count, j))
+                }
+            }
+            if j < actual.count {
+                for add in adds where actual[j...].starts(with: add) {
+                    stack.append((i, j + add.count))
+                }
+            }
         }
-        return j == actual.count
+        return false
     }
 }

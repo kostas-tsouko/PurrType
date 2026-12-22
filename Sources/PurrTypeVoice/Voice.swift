@@ -171,6 +171,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try await speech.load()
                 prefs.status = "Warming up Voxtral with the microphone off…"
                 await speech.prime()
+                // Pay the formatter's one-time regex compilation before the first take.
+                _ = FinalText.prepare(raw:"First, warm up. Then, done.",mode:"smart",vocabulary:prefs.vocabulary)
                 prefs.modelReady = true
                 prefs.status = "Ready for dictation"
                 if !setup.isVisible && pasteTestJob == nil && pending.isEmpty { flash("Ready",success:true) }
@@ -495,7 +497,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let result = FinalText.prepare(raw:output.text,mode:mode,vocabulary:prefs.vocabulary)
         let text = result.text
         guard flow.advance(id,to:.formatted), !Task.isCancelled else { return }
-        Diagnostics.event("formatted","characters=\(text.count) fallback=\(result.usedRaw)")
+        Diagnostics.event("formatted","characters=\(text.count) outcome=\(result.outcome.rawValue) fallback=\(result.usedRaw)")
         recovery = text
         let formatted = now
         Destination.dispatchedAt = nil

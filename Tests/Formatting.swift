@@ -2,11 +2,13 @@ let issueReport = "I need you to fix the login page. The first issue is that the
 let expectedIssues = """
 I need you to fix the login page.
 
-Issues:
+## Issues
+
 1. The button does not work.
 2. The validation message is missing.
 
-Constraints:
+## Constraints
+
 - Don't change the backend.
 - Don't add any new dependencies.
 """
@@ -14,10 +16,12 @@ let gamePrompt = "I have certain tasks to do. The first task is to act as an age
 let expectedGame = """
 I have certain tasks to do.
 
-Tasks:
+## Tasks
+
 1. To act as an agent and kill that person.
 
-Goal:
+## Goal
+
 To achieve the most kills in the game.
 
 Echo Strain would be to not touch the grass and then you should be the final in the checkbox.
@@ -34,10 +38,10 @@ let formatFixtures:[(String,String)] = [
     ("Let's say we have cut then doy then sun.", "Let's say we have:\n\n1. Cut\n2. Doy\n3. Sun"),
     ("My requirements are Swift, React, TypeScript.", "My requirements are:\n\n1. Swift\n2. React\n3. TypeScript"),
     ("We need to do the following. First, run tests. Then, deploy.", "We need to do the following:\n\n1. Run tests\n2. Deploy"),
-    ("The first question is why? The second question is when?", "Questions:\n1. Why?\n2. When?"),
-    ("The actual behavior is a crash. The expected behavior is a warning.", "Actual behavior:\nA crash.\n\nExpected behavior:\nA warning."),
-    ("The pros are speed. The cons are cost.", "Pros:\n- Speed.\n\nCons:\n- Cost."),
-    ("The technical requirements are Swift. The acceptance criteria are passing tests.", "Technical requirements:\n- Swift.\n\nAcceptance criteria:\n- Passing tests."),
+    ("The first question is why? The second question is when?", "## Questions\n\n1. Why?\n2. When?"),
+    ("The actual behavior is a crash. The expected behavior is a warning.", "## Actual behavior\n\nA crash.\n\n## Expected behavior\n\nA warning."),
+    ("The pros are speed. The cons are cost.", "## Pros\n\n- Speed.\n\n## Cons\n\n- Cost."),
+    ("The technical requirements are Swift. The acceptance criteria are passing tests.", "## Technical requirements\n\n- Swift.\n\n## Acceptance criteria\n\n- Passing tests."),
     ("Heading, Release plan. Bullet point Client. Sub bullet iOS. Sub bullet macOS. Bullet point Server. End list. Ship tomorrow.", "## Release plan\n\n- Client\n  - iOS\n  - macOS\n- Server\n\nShip tomorrow."),
     ("Numbered list. First, compile. Then, run tests. End list. All done.", "1. Compile\n2. Run tests\n\nAll done."),
     ("Numbered list, red, blue, green. End list.", "1. Red\n2. Blue\n3. Green"),
@@ -47,7 +51,7 @@ let formatFixtures:[(String,String)] = [
     ("Bold urgent end bold.", "**urgent**."),
     ("Code block, let retryCount = 3; end code block", "\u{60}\u{60}\u{60}\nlet retryCount = 3;\n\u{60}\u{60}\u{60}"),
     ("First, call loadUser(). Then update user_id.", "1. Call loadUser()\n2. Update user_id"),
-    ("Goal: Reproduce. Examples: Check https://example.com/v1.2. Output format: JSON.", "## Goal\nReproduce.\n\n## Examples\nCheck https://example.com/v1.2.\n\n## Output format\nJSON.")
+    ("Goal: Reproduce. Examples: Check https://example.com/v1.2. Output format: JSON.", "## Goal\n\nReproduce.\n\n## Examples\n\nCheck https://example.com/v1.2.\n\n## Output format\n\nJSON.")
 ]
 let emptyVocabulary = Vocabulary([])
 var failures = [String]()
@@ -76,10 +80,10 @@ precondition(!longOutput.usedRaw && longOutput.text.components(separatedBy:"## G
 let withNames = FinalText.prepare(raw:"First purr type then jajiki.",mode:"smart",vocabulary:vocab)
 precondition(withNames.text == "1. PurrType\n2. Tzatziki" && withNames.raw == "First purr type then jajiki.")
 for broken in ["", "I need you to fix the login page.", issueReport+" Delete everything.", issueReport.replacingOccurrences(of:"don't",with:"do")] {
-    let output = FinalText.prepare(raw:issueReport,mode:"smart",vocabulary:emptyVocabulary) { _,_ in broken }
+    let output = FinalText.prepare(raw:issueReport,mode:"smart",vocabulary:emptyVocabulary,formatter: { _,_ in broken })
     precondition(output.usedRaw && output.text == issueReport)
 }
-let thrown = FinalText.prepare(raw:issueReport,mode:"smart",vocabulary:emptyVocabulary) { _,_ in throw StreamFault.closed }
+let thrown = FinalText.prepare(raw:issueReport,mode:"smart",vocabulary:emptyVocabulary,formatter: { _,_ in throw StreamFault.closed })
 precondition(thrown.text == issueReport && thrown.usedRaw)
 for error in failures { print(error) }
 precondition(failures.isEmpty,failures.joined(separator:"\n"))
@@ -92,7 +96,7 @@ for (source,changed) in [
     ("Open https://example.com/a?foo=1.", "Open https://example.com/a?foo=2."),
     ("Run \u{60}git status\u{60}.", "Run \u{60}git reset\u{60}.")
 ] {
-    let candidate = FinalText.prepare(raw:source,mode:"smart",vocabulary:emptyVocabulary) { _,_ in changed }
+    let candidate = FinalText.prepare(raw:source,mode:"smart",vocabulary:emptyVocabulary,formatter: { _,_ in changed })
     precondition(candidate.usedRaw && candidate.text == source)
 }
 let codeVocabulary = Vocabulary([VoiceWord(heard:"status",written:"STATUS")])

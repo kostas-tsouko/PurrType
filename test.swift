@@ -67,7 +67,7 @@ let formattingCases = [
     ("Um, first, fix login, then add tests, and then open a PR.", "1. Fix login\n2. Add tests\n3. Open a PR"),
     ("First, check Jira. Second, email Anna. Finally, do not deploy.", "1. Check Jira\n2. Email Anna\n3. Do not deploy"),
     ("Bullet point React, bullet point TypeScript", "- React\n- TypeScript"),
-    ("Goal: Review the PR. Constraints: Do not deploy. Output format: A table.", "## Goal\nReview the PR.\n\n## Constraints\nDo not deploy.\n\n## Output format\nA table."),
+    ("Goal: Review the PR. Constraints: Do not deploy. Output format: A table.", "## Goal\n\nReview the PR.\n\n## Constraints\n\nDo not deploy.\n\n## Output format\n\nA table."),
     ("Okay, please please keep the API.", "Please please keep the API."),
     ("First if it fails then retry then stop.", "First if it fails then retry then stop."),
     ("First check the logs then call Alex.", "1. Check the logs\n2. Call Alex"),
@@ -83,7 +83,7 @@ for (input,expected) in formattingCases {
 }
 print("Formatting and verbatim checks passed.")
 precondition(DictationFormat.render("Bullet point, no tracking. Bullet point, no accounts.",mode:"smart") == "- no tracking\n- no accounts")
-precondition(DictationFormat.render("Goal colon fix checkout. Constraints colon keep Stripe.",mode:"smart") == "## Goal\nfix checkout.\n\n## Constraints\nkeep Stripe.")
+precondition(DictationFormat.render("Goal colon fix checkout. Constraints colon keep Stripe.",mode:"smart") == "## Goal\n\nfix checkout.\n\n## Constraints\n\nkeep Stripe.")
 
 precondition(DictationFormat.render("I need three changes. First, fix login. Then, add tests. Finally, run lint.",mode:"smart") == "I need three changes.\n\n1. Fix login\n2. Add tests\n3. Run lint")
 precondition(DictationFormat.render("This is the goal. New paragraph, keep all current routes.",mode:"smart") == "This is the goal.\n\nkeep all current routes.")
@@ -179,12 +179,12 @@ for bundle in ["com.openai.codex","com.openai.chat","com.openai.chatgpt","com.ap
 print("120 missing-control policy checks passed.")
 let promptCases = [
     ("Okay, so let's say that we have a list of supermarket in the following is the list. First, it's tomato. Then, it's jajiki. Then, it's anguri. Then, it's salad.", "Shopping list\n\n1. Tomato\n2. Jajiki\n3. Anguri\n4. Salad"),
-    ("Task: Fix paste. Current behavior: Nothing happens. Expected behavior: Paste once. Acceptance criteria: First, keep focus, then do not submit.", "## Task\nFix paste.\n\n## Current behavior\nNothing happens.\n\n## Expected behavior\nPaste once.\n\n## Acceptance criteria\n1. Keep focus\n2. Do not submit"),
-    ("Role colon Editor. Audience colon Developers. Tone colon Direct. Output format colon Three bullets.", "## Role\nEditor.\n\n## Audience\nDevelopers.\n\n## Tone\nDirect.\n\n## Output format\nThree bullets."),
-    ("Input: https://example.com/v1.2. Task: Check it. Constraints: Do not deploy.", "## Input\nhttps://example.com/v1.2.\n\n## Task\nCheck it.\n\n## Constraints\nDo not deploy."),
-    ("Checklist: First check focus then run tests.", "## Checklist\n- [ ] Check focus\n- [ ] Run tests"),
+    ("Task: Fix paste. Current behavior: Nothing happens. Expected behavior: Paste once. Acceptance criteria: First, keep focus, then do not submit.", "## Task\n\nFix paste.\n\n## Current behavior\n\nNothing happens.\n\n## Expected behavior\n\nPaste once.\n\n## Acceptance criteria\n\n1. Keep focus\n2. Do not submit"),
+    ("Role colon Editor. Audience colon Developers. Tone colon Direct. Output format colon Three bullets.", "## Role\n\nEditor.\n\n## Audience\n\nDevelopers.\n\n## Tone\n\nDirect.\n\n## Output format\n\nThree bullets."),
+    ("Input: https://example.com/v1.2. Task: Check it. Constraints: Do not deploy.", "## Input\n\nhttps://example.com/v1.2.\n\n## Task\n\nCheck it.\n\n## Constraints\n\nDo not deploy."),
+    ("Checklist: First check focus then run tests.", "## Checklist\n\n- [ ] Check focus\n- [ ] Run tests"),
     ("Checkbox keep Swift. Check box add tests.", "- [ ] keep Swift\n- [ ] add tests"),
-    ("Task: Fix login. New section, test cases: First check iOS then check macOS.", "## Task\nFix login.\n\n## Test cases\n1. Check iOS\n2. Check macOS"),
+    ("Task: Fix login. New section, test cases: First check iOS then check macOS.", "## Task\n\nFix login.\n\n## Test cases\n\n1. Check iOS\n2. Check macOS"),
     ("Check the checkbox before continuing.", "Check the checkbox before continuing."),
     ("I have a goal. Context matters.", "I have a goal. Context matters.")
 ]

@@ -1,12 +1,33 @@
 import Foundation
 
 // Only remove distinct hesitation tokens. Leave ambiguous words like "like" alone.
+// A comma paired with a removed filler is preserved when it belongs to the
+// preceding word (a capitalized name such as "Hey Alex, um, can you…"); it is
+// dropped when it merely punctuates the disfluency ("can you, uh, send…").
 func clean(_ input: String) -> String {
     let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    let pattern = #"(?i)(?<!\S)(?:um+|uh+|ah+|erm+)(?:[,;…]+)?(?=\s|$)"#
-    let paired = #"(?i),\s+(?:um+|uh+|ah+|erm+),(?=\s|$)"#
-    var result = source.replacingOccurrences(of: paired, with: "", options: .regularExpression)
-    result = result.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+    let leading = #"(?i)^(?:um+|uh+|ah+|erm+)[,;…]+\s*"#
+    let paired = try! NSRegularExpression(pattern:
+        #"(?i)(^|(?<=[.!?])\s+|\s)([\p{L}'’]+),\s+(?:um+|uh+|ah+|erm+),(\s+)"#)
+    let standalone = #"(?i)(?<!\S)(?:um+|uh+|ah+|erm+)(?:[,;…]+)?(?=\s|$)"#
+    let discourse: Set<String> = ["hey","hi","hello","well","okay","ok","so","yes","no","right","look",
+                                  "i","you","he","she","it","we","they","this","that","there","here"]
+    var result = source.replacingOccurrences(of: leading, with: "", options: .regularExpression)
+    do {
+        let ns = result as NSString
+        let modified = NSMutableString(string: result)
+        for match in paired.matches(in: result, range: NSRange(location: 0, length: ns.length)).reversed() {
+            let word = ns.substring(with: match.range(at: 2))
+            let prefix = ns.substring(with: match.range(at: 1))
+            let trailing = ns.substring(with: match.range(at: 3))
+            let keepsComma = match.range.location > 0 && !prefix.isEmpty && word.first?.isUppercase == true &&
+                !discourse.contains(word.lowercased())
+            let replacement = prefix + word + (keepsComma ? "," : "") + trailing
+            modified.replaceCharacters(in: match.range, with: replacement)
+        }
+        result = modified as String
+    }
+    result = result.replacingOccurrences(of: standalone, with: "", options: .regularExpression)
     if result == source { return source }
     result = result.replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)
         .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,41 +194,55 @@ enum DictationFormat {
             guard end > start else { return nil }
             let content = ns.substring(with:NSRange(location:start,length:end-start)).trimmingCharacters(in:.whitespaces)
             let title = capital(ns.substring(with:m.range(at:1)).lowercased())
-            result.append("## " + title + "\n" + body(content,checklist:title == "Checklist"))
+            result.append("## " + title + "\n\n" + body(content,checklist:title == "Checklist"))
         }
         return result.joined(separator:"\n\n")
     }
 
     static func render(_ input:String, mode:String) -> String {
-        if mode == "verbatim" { return input.trimmingCharacters(in:.whitespacesAndNewlines) }
-        return LiteralText.transform(input,commands:mode == "smart") { renderPlain($0,mode:mode) }
+        renderPlan(input, mode: mode).text
     }
 
-    private static func renderPlain(_ input:String, mode:String) -> String {
-        if mode == "verbatim" { return input.trimmingCharacters(in:.whitespacesAndNewlines) }
+    // Returns the rendered text plus the provenance plan describing every cue
+    // consumed and heading added, for content-preservation validation.
+    static func renderPlan(_ input:String, mode:String) -> (text:String, plan:FormatPlan) {
+        if mode == "verbatim" { return (input.trimmingCharacters(in:.whitespacesAndNewlines), FormatPlan()) }
+        var plan = FormatPlan()
+        let text = LiteralText.transform(input,commands:mode == "smart") { masked in
+            let rendered = renderPlain(masked,mode:mode)
+            plan = rendered.plan
+            return rendered.text
+        }
+        return (text, plan)
+    }
+
+    private static func renderPlain(_ input:String, mode:String) -> (text:String, plan:FormatPlan) {
+        if mode == "verbatim" { return (input.trimmingCharacters(in:.whitespacesAndNewlines), FormatPlan()) }
         let base = clean(input)
-        guard mode == "smart" else { return base }
+        guard mode == "smart" else { return (base, FormatPlan()) }
         if base.contains("\n") {
             let rows = base.components(separatedBy:"\n")
             if rows.count >= 2, rows[0].hasPrefix("1. "),
                let (intro,first) = preface(String(rows[0].dropFirst(3))),
                rows.enumerated().allSatisfy({ $0.element.hasPrefix("\($0.offset+1). ") }) {
-                return intro + "\n\n1. " + capital(first) + "\n" + rows.dropFirst().joined(separator:"\n")
+                return (intro + "\n\n1. " + capital(first) + "\n" + rows.dropFirst().joined(separator:"\n"), FormatPlan())
             }
-            return base
+            return (base, FormatPlan())
         }
         if base.contains("://") || base.contains("\u{60}") || base.contains("\"") || base.contains("“") {
-            return sections(base) ?? base
+            return (sections(base) ?? base, FormatPlan())
         }
         var s = base.replacingOccurrences(of:#"(?i)^(?:okay|ok|so|well|basically|you know),\s+(?=(?:first|please|can you|could you|i need|we need|bullet point|goal)\b)"#,with:"",options:.regularExpression)
         if s != base { s = capital(s) }
-        if let explicit = SpokenLayout.render(s) { return explicit }
-        if let formatted = sections(s) { return formatted }
-        if let semantic = PromptStructure.render(s) { return semantic }
+        if let explicit = SpokenLayout.render(s) { return (explicit, FormatPlan()) }
+        if let formatted = sections(s) { return (formatted, FormatPlan()) }
+        // The established list machinery runs before semantic sections so bare
+        // spoken lists keep their heading-free style.
         if preface(s) != nil {
             let formatted = list(s)
-            if formatted != s { return formatted }
+            if formatted != s { return (formatted, FormatPlan()) }
         }
+        if let direct = listCore(s) { return (direct, FormatPlan()) }
         // Preserve the request's introductory sentence when it enumerates tasks afterwards.
         if let split = s.range(of:#"(?i)(?:[.!?:]|\blist,)\s+(?=first(?:ly)?\b|bullet point\b)"#,options:.regularExpression) {
             let tail = String(s[split.upperBound...])
@@ -216,9 +251,13 @@ enum DictationFormat {
                 var heading = String(s[..<split.upperBound]).trimmingCharacters(in:.whitespaces)
                 let grocery = #"(?i)^(?:(?:okay|ok),?\s+)?(?:so\s+)?(?:let['’]s say (?:that )?)?(?:we have |i have )?(?:a |the )?(?:list of supermarket|supermarket list|shopping list|grocery list)(?:,? (?:and|in) the following is the list)?[.:,]?$"#
                 if heading.range(of:grocery,options:.regularExpression) != nil { heading = "Shopping list" }
-                return heading + "\n\n" + formatted
+                return (heading + "\n\n" + formatted, FormatPlan())
             }
         }
-        return body(s)
+        // Without "first", require two actual transitions, never just a single "then".
+        if s.range(of:#"(?i)^(?:first|firstly|bullet point|then)\b"#,options:.regularExpression) == nil,
+           let implicit = listCore("First, " + s, implicit:true) { return (implicit, FormatPlan()) }
+        if let semantic = PromptStructure.render(s) { return (semantic.text, semantic.plan) }
+        return (body(s), FormatPlan())
     }
 }
