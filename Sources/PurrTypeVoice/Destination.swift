@@ -224,7 +224,10 @@ struct Destination {
         let changed = Delivery.bubble("Cursor changed")
         guard !text.isEmpty, !Task.isCancelled else { return changed }
         reason = "Post denied"
-        guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { return .bubble(reason) }
+        let canPost = CGPreflightPostEventAccess()
+        // Secure input always refuses. Without post-event permission the
+        // fallback below presses the app's own Edit > Paste item instead.
+        guard !IsSecureEventInputEnabled() else { return .bubble(reason) }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier == originPID,
               let bundle = app.bundleIdentifier?.lowercased() else { return .bubble("Focus changed") }
@@ -254,16 +257,27 @@ struct Destination {
               backup.ready(text), !IsSecureEventInputEnabled(),
               CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty
         else { return changed }
-        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
-              let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false) else {
-            return .bubble("Paste unavailable")
+        if canPost {
+            guard let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
+                  let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false) else {
+                return .bubble("Paste unavailable")
+            }
+            route = "⌘V unverified"
+            markSent()
+            down.flags = .maskCommand
+            up.flags = .maskCommand
+            down.post(tap:.cghidEventTap)
+            up.post(tap:.cghidEventTap)
+            return .sent
         }
-        route = "⌘V unverified"
+        // No keyboard-events permission: press the app's own Edit > Paste
+        // menu item through Accessibility, which synthesizes no key events.
+        guard let command = Self.pasteItem(for: originPID) else { return .bubble("Post denied") }
+        route = "Edit → Paste unverified"
+        AXUIElementSetMessagingTimeout(command,0.35)
         markSent()
-        down.flags = .maskCommand
-        up.flags = .maskCommand
-        down.post(tap:.cghidEventTap)
-        up.post(tap:.cghidEventTap)
+        let result = AXUIElementPerformAction(command,"AXPress" as CFString)
+        if result != .success { route += " (AX \(result.rawValue))" }
         return .sent
     }
 
@@ -284,7 +298,8 @@ struct Destination {
             (count == nil || target.count == count)
     }
     // Use the application's own Edit > Paste action when exposed, including Greek menus.
-    private func pasteItem() -> AXUIElement? {
+    private func pasteItem() -> AXUIElement? { Self.pasteItem(for: pid) }
+    static func pasteItem(for pid:pid_t) -> AXUIElement? {
         func children(_ e:AXUIElement) -> [AXUIElement] {
             Self.read(e,"AXChildren") as? [AXUIElement] ?? []
         }

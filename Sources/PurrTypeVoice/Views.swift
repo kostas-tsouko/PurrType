@@ -142,7 +142,7 @@ struct Setup: View {
                 }.controlSize(.small)
             }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
             Toggle("Auto-paste everywhere (⌘V fallback)",isOn:$pasteEverywhere)
-            Text("When no field can be verified, posts ⌘V to the app you started in. Can replace a selection; terminals and password apps are always refused.")
+            Text("When no field can be verified, pastes into the app you started in (⌘V, or Edit → Paste when keyboard events are off). Can replace a selection; terminals and password apps are always refused.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false, vertical:true)
             Text("Auto-paste briefly uses the clipboard. Audio stays on this Mac.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
