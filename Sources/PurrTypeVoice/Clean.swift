@@ -1,0 +1,176 @@
+import Foundation
+
+// Only remove distinct hesitation tokens. Leave ambiguous words like "like" alone.
+func clean(_ input: String) -> String {
+    let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    let pattern = #"(?i)(?<!\S)(?:um+|uh+|ah+|erm+)(?:[,;…]+)?(?=\s|$)"#
+    let paired = #"(?i),\s+(?:um+|uh+|ah+|erm+),(?=\s|$)"#
+    var result = source.replacingOccurrences(of: paired, with: "", options: .regularExpression)
+    result = result.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+    if result == source { return source }
+    result = result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return result.prefix(1).uppercased() + String(result.dropFirst())
+}
+
+enum DictationFormat {
+    private static func capital(_ s:String) -> String {
+        if s.prefix(while:{ !$0.isWhitespace }).dropFirst().contains(where:{ $0.isUppercase }) { return s }
+        return s.prefix(1).uppercased() + String(s.dropFirst())
+    }
+
+    // A spoken list can introduce its subject inside or before the first item.
+    // Split only explicit lead-ins, and only when multiple list entries are present.
+    private static func preface(_ text:String) -> (String,String)? {
+        let pattern = #"(?i)^(?:(?:the\s+(?:things?|items?|colors?|colours?|changes?|features?|requirements?|tasks?|steps?)\s+(?:that\s+)?(?:i|we)\s+(?:want|need|would like)|what\s+(?:i|we)\s+(?:want|need|would like))\s+(?:is|are)\b)[\s,:-]+"#
+        guard let range = text.range(of:pattern,options:.regularExpression) else { return nil }
+        let heading = String(text[range]).trimmingCharacters(in:CharacterSet(charactersIn:" \t\n,:-"))
+        let item = String(text[range.upperBound...]).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !item.isEmpty else { return nil }
+        return (capital(heading),item)
+    }
+
+    private static func unsafeSequence(_ text:String) -> Bool {
+        text.range(of:#"(?i)\b(if|unless|until|rather than|instead of|by then|since then|back then|now and then|every now and then|only then)\b"#,options:.regularExpression) != nil
+    }
+
+    private static func numbered(_ items:[String]) -> String {
+        var rows = items
+        // Drop repeated spoken labels only for short parallel entries.
+        let label = #"(?i)^it(?:['’]s| is)\s+"#
+        let nouns = rows.map { $0.replacingOccurrences(of:label,with:"",options:.regularExpression) }
+        if rows.count >= 3, zip(nouns,rows).allSatisfy({ item, original in
+            item != original && !item.isEmpty && item.split(separator:" ").count <= 3 &&
+            item.range(of:#"(?i)\b(not|never|no|probably|maybe|really|too|very|going|been)\b"#,options:.regularExpression) == nil
+        }) { rows = nouns }
+        return rows.enumerated().map { "\($0.offset+1). " + capital($0.element) }.joined(separator:"\n")
+    }
+
+    // Only infer a comma list after an explicit lead-in. Leave thousands separators intact.
+    private static func commaList(_ body:String) -> String? {
+        guard !unsafeSequence(body), !body.contains("\n") else { return nil }
+        var rest = body.replacingOccurrences(of:#"(?i)^first(?:ly)?[,\s]+"#,with:"",options:.regularExpression)
+        if rest.hasSuffix(".") { rest.removeLast() }
+        var rows = rest.components(separatedBy:", ").map { $0.trimmingCharacters(in:.whitespaces) }
+        guard (2...16).contains(rows.count), let last = rows.last else { return nil }
+        if let and = last.range(of:#"(?i)^and\s+"#,options:.regularExpression) {
+            rows[rows.count-1] = String(last[and.upperBound...])
+        } else if let and = last.range(of:#"(?i)\s+and\s+"#,options:.regularExpression),
+                  rows.dropLast().allSatisfy({ !$0.contains(" ") }) {
+            // "red, green and blue" is parallel. Avoid splitting compound phrases.
+            let left = String(last[..<and.lowerBound])
+            let right = String(last[and.upperBound...])
+            if !left.contains(" ") && !right.contains(" ") {
+                rows[rows.count-1] = left
+                rows.append(right)
+            }
+        }
+        guard (3...16).contains(rows.count) else { return nil }
+        guard rows.allSatisfy({ row in
+            !row.isEmpty && row.split(separator:" ").count <= 4 &&
+            row.range(of:#"(?i)[.!?;:]|^(?:or|and|but|except|not|then|which|who|so|because|though|while|when|where|with|without|instead|however|please|in fact)\b"#,options:.regularExpression) == nil
+        }) else { return nil }
+        return numbered(rows)
+    }
+
+    private static func list(_ text:String) -> String {
+        if let (heading,rest) = preface(text) {
+            let explicit = rest.range(of:#"(?i)^(?:first(?:ly)?|bullet point)\b"#,options:.regularExpression) != nil
+            let candidate = explicit ? rest : "First, " + rest
+            if let formatted = listCore(candidate) ?? commaList(rest) {
+                return heading + "\n\n" + formatted
+            }
+        }
+        if let result = listCore(text) { return result }
+        // Without "first", require two actual transitions, never just a single "then".
+        if text.range(of:#"(?i)^(?:first|firstly|bullet point|then)\b"#,options:.regularExpression) == nil,
+           let result = listCore("First, " + text, implicit:true) { return result }
+        return text
+    }
+
+    private static func listCore(_ text:String, implicit:Bool = false) -> String? {
+        let bullet = text.lowercased().hasPrefix("bullet point")
+        let intro = bullet ? #"(?i)^bullet point[,:.\s]+"# : #"(?i)^first(?:ly)?\b[,:.\s]+"#
+        guard let start = text.range(of:intro,options:.regularExpression) else { return nil }
+        let rest = String(text[start.upperBound...])
+        if !bullet && unsafeSequence(rest) { return nil }
+        let pattern = bullet ? #"(?i)[,;.\s]+(bullet point)[,:.\s]+"# :
+            #"(?i)[,;.\s]+(?:and\s+)?(then|after that|next|finally|lastly|second(?:ly)?|third(?:ly)?|fourth|fifth|sixth)\b[,:.\s]+"#
+        guard let re = try? NSRegularExpression(pattern:pattern) else { return nil }
+        let ns = rest as NSString
+        let matches = re.matches(in:rest,range:NSRange(location:0,length:ns.length))
+        guard !matches.isEmpty else { return nil }
+        if implicit {
+            let transitions = matches.filter { ns.substring(with:$0.range(at:1)).lowercased() == "then" }
+            guard matches.count >= 2, transitions.count >= 2 else { return nil }
+        }
+        var offset = 0
+        var rows = [String]()
+        let ordinals = ["second":2,"secondly":2,"third":3,"thirdly":3,"fourth":4,"fifth":5,"sixth":6]
+        for (i,m) in matches.enumerated() {
+            let marker = ns.substring(with:m.range(at:1)).lowercased()
+            let divider = ns.substring(with:m.range)
+            if let n = ordinals[marker], n != i+2 { return nil }
+            if ["finally","lastly"].contains(marker) && i != matches.count-1 { return nil }
+            if !bullet && !["then","after that","finally","lastly"].contains(marker) && !divider.contains(where:{",.;:".contains($0)}) { return nil }
+            rows.append(ns.substring(with:NSRange(location:offset,length:m.range.location-offset)))
+            offset = NSMaxRange(m.range)
+        }
+        rows.append(ns.substring(from:offset))
+        guard rows.allSatisfy({ !$0.isEmpty && $0.range(of:#"[.!?]\s+"#,options:.regularExpression) == nil }) else { return nil }
+        if let last = rows.last, last.hasSuffix(".") && last.filter({$0 == "."}).count == 1 {
+            rows[rows.count-1] = String(last.dropLast())
+        }
+        var heading = ""
+        if let first = rows.first, let (intro,item) = preface(first) {
+            heading = intro + "\n\n"
+            rows[0] = item
+        }
+        if bullet { return heading + rows.map { "- " + $0 }.joined(separator:"\n") }
+        return heading + numbered(rows)
+    }
+
+    static func render(_ input:String, mode:String) -> String {
+        if mode == "verbatim" { return input.trimmingCharacters(in:.whitespacesAndNewlines) }
+        let base = clean(input)
+        guard mode == "smart", !base.contains("\n"), !base.contains("://"),
+              !base.contains("\u{60}"), !base.contains("\""), !base.contains("“") else { return base }
+        var s = base.replacingOccurrences(of:#"(?i)^(?:okay|ok|so|well|basically|you know),\s+(?=(?:first|please|can you|could you|i need|we need|bullet point|goal)\b)"#,with:"",options:.regularExpression)
+        s = s.replacingOccurrences(of:#"(?i)\b(I|we|the|please)(?:,\s+|\s+)\1\b"#,with:"$1",options:.regularExpression)
+        if s != base { s = capital(s) }
+        let pattern = #"(?i)(?:^|[.!?]\s+)(goal|context|requirements|constraints|output format|steps|examples)(?:\s+colon|:|,|\.)\s+"#
+        if let re = try? NSRegularExpression(pattern:pattern) {
+            let ns = s as NSString
+            let sections = re.matches(in:s,range:NSRange(location:0,length:ns.length))
+            if sections.count >= 2 && sections[0].range.location == 0 {
+                var out = [String]()
+                for (i,m) in sections.enumerated() {
+                    let end = i+1 == sections.count ? ns.length : sections[i+1].range(at:1).location
+                    let start = NSMaxRange(m.range)
+                    guard end > start else { return s }
+                    let body = ns.substring(with:NSRange(location:start,length:end-start)).trimmingCharacters(in:.whitespaces)
+                    let heading = capital(ns.substring(with:m.range(at:1)).lowercased())
+                    out.append("## " + heading + "\n" + list(body))
+                }
+                return out.joined(separator:"\n\n")
+            }
+        }
+        // Preserve the request's introductory sentence when it enumerates tasks afterwards.
+        if let split = s.range(of:#"(?i)(?:[.!?:]|\blist,)\s+(?=first(?:ly)?\b|bullet point\b)"#,options:.regularExpression) {
+            let tail = String(s[split.upperBound...])
+            let formatted = list(tail)
+            if formatted != tail {
+                var heading = String(s[..<split.upperBound]).trimmingCharacters(in:.whitespaces)
+                let grocery = #"(?i)^(?:(?:okay|ok),?\s+)?(?:so\s+)?(?:let['’]s say (?:that )?)?(?:we have |i have )?(?:a |the )?(?:list of supermarket|supermarket list|shopping list|grocery list)(?:,? and the following is the list)?[.:,]?$"#
+                if heading.range(of:grocery,options:.regularExpression) != nil { heading = "Shopping list" }
+                return heading + "\n\n" + formatted
+            }
+        }
+        let formatted = list(s)
+        if formatted != s { return formatted }
+        // A spoken layout command must occur at a sentence boundary.
+        s = s.replacingOccurrences(of:#"(?i)([.!?])\s+new paragraph[,. :]\s*"#,with:"$1\n\n",options:.regularExpression)
+        s = s.replacingOccurrences(of:#"(?i)([.!?])\s+new line[,. :]\s*"#,with:"$1\n",options:.regularExpression)
+        return s
+    }
+}

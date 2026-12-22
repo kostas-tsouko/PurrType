@@ -1,0 +1,564 @@
+import AppKit
+import SwiftUI
+import AVFoundation
+import ServiceManagement
+import ApplicationServices
+
+@main
+@MainActor
+final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    static func main() {
+        let app = NSApplication.shared
+        let controller = Voice()
+        app.setActivationPolicy(.accessory)
+        app.delegate = controller
+        withExtendedLifetime(controller) { app.run() }
+    }
+
+    private let prefs = Preferences()
+    private let keys = Keys()
+    private let speech = Speech()
+    private let defaults = UserDefaults.standard
+    private let bar = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    private let setup = NSWindow(contentRect:NSMakeRect(0,0,460,590),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    private let island = IslandView(frame:NSMakeRect(0,0,250,50))
+    private let panel = NSPanel(contentRect:NSMakeRect(0,0,250,50),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+    private let review = NSPanel(contentRect:NSMakeRect(0,0,410,236),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+    private var mic: Microphone?
+    private var job: Task<Void,Never>?
+    private var hide: Task<Void,Never>?
+    private var timer: Timer?
+    private var animationTimer: Timer?
+    private var permissionTimer: Timer?
+    private var pasteTestJob: Task<Void,Never>?
+    private var current: UUID?
+    private var destination: Destination?
+    private var screen: NSScreen?
+    private var stopped: Double?
+    private var lastFrames = 0
+    private var lastInput = 0.0
+    private var down = false
+    private var hold = false
+    private var pending = ""
+    // Only keep an unconfirmed paste briefly so the user can recover it.
+    private var recovery = ""
+    private var recoveryTimer: Task<Void,Never>?
+    private var originPID: pid_t?
+    private var focusLost = false
+    private var limited = false
+    private var hint = ""
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        for p in [panel,review] {
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.level = .floating
+            p.hidesOnDeactivate = false
+            p.hasShadow = true
+            p.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
+            p.isReleasedWhenClosed = false
+        }
+        panel.ignoresMouseEvents = true
+        panel.contentView = island
+        setup.title = "PurrType"
+        setup.isReleasedWhenClosed = false
+        setup.contentViewController = NSHostingController(rootView:Setup(prefs:prefs))
+        setup.setContentSize(NSSize(width:480,height:660))
+        setup.center()
+        prefs.changed = { [weak self] in self?.configure() }
+        prefs.retry = { [weak self] in self?.load() }
+        prefs.voice = { [weak self] in self?.permission() }
+        prefs.access = { [weak self] in self?.requestPasteAccess() }
+        prefs.reveal = { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+        prefs.checkAccess = { [weak self] in self?.refresh() }
+        prefs.pasteTest = { [weak self] in self?.testPaste() }
+        prefs.test = { [weak self] in self?.begin(held:false,manual:true) }
+        prefs.login = { [weak self] in self?.login() }
+        bar.button?.image = NSImage(systemSymbolName:"cat.fill",accessibilityDescription:"PurrType")
+        if bar.button?.image == nil { bar.button?.title = "PT" }
+        let menu = NSMenu()
+        menu.delegate = self
+        bar.menu = menu
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(self,selector:#selector(sleeping(_:)),name:name,object:nil)
+        }
+        workspace.addObserver(self,selector:#selector(switched(_:)),name:NSWorkspace.didActivateApplicationNotification,object:nil)
+        workspace.addObserver(self,selector:#selector(spaceChanged(_:)),name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
+        keys.action = { [weak self] code, pressed in self?.key(code,pressed) }
+        configure()
+        refresh()
+        if !prefs.accessibility || !prefs.postEvents || !defaults.bool(forKey:"seen") || !prefs.microphone || !keys.available { settings() }
+        defaults.set(true,forKey:"seen")
+        let watcher = Timer(timeInterval:1,target:self,selector:#selector(refreshVisiblePermissions),userInfo:nil,repeats:true)
+        permissionTimer = watcher
+        RunLoop.main.add(watcher,forMode:.common)
+        load()
+    }
+
+    private func refresh() {
+        let ax = AXIsProcessTrusted()
+        let post = CGPreflightPostEventAccess()
+        if prefs.accessibility != ax { prefs.accessibility = ax }
+        if prefs.postEvents != post { prefs.postEvents = post }
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
+        let report = "v" + version + "  ·  AX: " + (ax ? "allowed" : "denied") + "  ·  Post: " + (post ? "allowed" : "denied")
+        if prefs.accessReport != report { prefs.accessReport = report }
+        prefs.microphone = AVCaptureDevice.authorizationStatus(for:.audio) == .authorized
+        prefs.launch = SMAppService.mainApp.status == .enabled
+    }
+    @objc private func refreshVisiblePermissions() {
+        guard setup.isVisible else { return }
+        refresh()
+    }
+    private func requestPasteAccess() {
+        if !AXIsProcessTrusted() {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        } else if !CGPreflightPostEventAccess() {
+            _ = CGRequestPostEventAccess()
+        }
+        privacy("Accessibility")
+        refresh()
+    }
+    func applicationDidBecomeActive(_ notification: Notification) { refresh() }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settings()
+        return true
+    }
+    private func configure() {
+        if current != nil { discard() }
+        down = false
+        keys.configure(prefs.alternate)
+        prefs.shortcutOK = keys.available
+        bar.button?.toolTip = "PurrType  " + prefs.shortcut
+    }
+    private func login() {
+        do {
+            if prefs.launch { try SMAppService.mainApp.unregister() }
+            else { try SMAppService.mainApp.register() }
+            prefs.feedback = SMAppService.mainApp.status == .requiresApproval ? "Approve PurrType in Login Items." : ""
+        } catch { prefs.feedback = error.localizedDescription }
+        refresh()
+    }
+    private func privacy(_ kind:String) {
+        if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_" + kind) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    private func permission() {
+        if AVCaptureDevice.authorizationStatus(for:.audio) == .notDetermined {
+            Task {
+                _ = await AVCaptureDevice.requestAccess(for:.audio)
+                refresh()
+            }
+        } else { privacy("Microphone") }
+    }
+    private func load() {
+        guard !prefs.loading, !prefs.modelReady else { return }
+        prefs.loading = true
+        prefs.status = "Loading Voxtral from cache. First download is about 3.15 GB."
+        Task {
+            do {
+                try await speech.load()
+                prefs.status = "Warming up Voxtral with the microphone off…"
+                await speech.prime()
+                prefs.modelReady = true
+                prefs.status = "Ready for dictation"
+                if !setup.isVisible && pasteTestJob == nil && pending.isEmpty { flash("Ready",success:true) }
+            } catch {
+                prefs.status = "Load failed. " + error.localizedDescription
+                settings()
+            }
+            prefs.loading = false
+        }
+    }
+
+    @objc private func settings() {
+        refresh()
+        NSApp.activate(ignoringOtherApps:true)
+        setup.makeKeyAndOrderFront(nil)
+    }
+    func menuNeedsUpdate(_ menu:NSMenu) {
+        refresh()
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        func item(_ title:String,_ action:Selector?,_ enabled:Bool = true) {
+            let i = menu.addItem(withTitle:title,action:action,keyEquivalent:"")
+            i.target = self
+            i.isEnabled = enabled
+        }
+        item("PurrType    " + prefs.shortcut,nil,false)
+        if pasteTestJob != nil {
+            item("Cancel paste test",#selector(discard))
+        } else if current != nil {
+            if mic != nil { item("Finish dictation",#selector(finish)) }
+            item("Discard",#selector(discard))
+        } else if !pending.isEmpty {
+            item("Copy text",#selector(copyText))
+            item("Discard",#selector(discard))
+        } else {
+            item(prefs.modelReady ? "Start dictation" : prefs.loading ? "Preparing Voxtral…" : "Retry loading",#selector(startMenu),!prefs.loading)
+        }
+        if current == nil && pending.isEmpty && !recovery.isEmpty {
+            item("Show last dictation",#selector(showRecovery))
+        }
+        if !prefs.last.isEmpty { item(prefs.last,nil,false) }
+        if current == nil { 
+            item("Test auto-paste (3s)",#selector(testPaste),pending.isEmpty && pasteTestJob == nil)
+            if !prefs.accessibility || !prefs.postEvents {
+                item("Set up automatic paste",#selector(settings))
+            }
+        }
+        menu.addItem(.separator())
+        item("Settings…",#selector(settings),current == nil)
+        item("Quit PurrType",#selector(quit))
+    }
+    @objc private func startMenu() {
+        if !prefs.modelReady { load(); return }
+        Task { await Task.yield(); begin(held:false,manual:false) }
+    }
+    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func switched(_ note:Notification) {
+        guard current != nil else { return }
+        if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+           app.processIdentifier == originPID { return }
+        focusLost = true
+        destination = nil
+        hint = "Focus changed"
+    }
+    @objc private func spaceChanged(_ note:Notification) { if current != nil { focusLost = true; destination = nil; hint = "Focus changed" } }
+    @objc private func sleeping(_ note:Notification) { down = false; discard() }
+    private func key(_ code:UInt32,_ pressed:Bool) {
+        if code == 2 { if pressed { discard() }; return }
+        if !pressed {
+            down = false
+            if hold && mic != nil { finish() }
+            return
+        }
+        guard !down else { return }
+        down = true
+        if mic != nil { finish(); return }
+        guard current == nil else { return }
+        begin(held:!defaults.bool(forKey:"toggle"), manual:false)
+    }
+    private func position(_ p:NSPanel) {
+        if let box = (screen ?? NSScreen.main)?.visibleFrame {
+            p.setFrameOrigin(NSPoint(x:box.midX-p.frame.width/2,y:box.maxY-p.frame.height-8))
+        }
+        p.orderFrontRegardless()
+    }
+    private func startEntrance() {
+        animationTimer?.invalidate()
+        animationTimer = nil
+        island.reduced = defaults.bool(forKey:"reduced") || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        island.entrance = now
+        island.needsDisplay = true
+        guard !island.reduced else { return }
+        let animation = Timer(timeInterval:1.0/60,target:self,selector:#selector(animateIsland),userInfo:nil,repeats:true)
+        animationTimer = animation
+        RunLoop.main.add(animation,forMode:.common)
+    }
+    @objc private func animateIsland() {
+        island.needsDisplay = true
+        if now-island.entrance >= IslandMotion.duration {
+            animationTimer?.invalidate()
+            animationTimer = nil
+        }
+    }
+
+    private func resetUI() {
+        animationTimer?.invalidate()
+        animationTimer = nil
+        hide?.cancel()
+        hide = nil
+        pending = ""
+        review.orderOut(nil)
+        review.contentView = nil
+        panel.orderOut(nil)
+        keys.escape(false)
+    }
+    private func flash(_ message:String,success:Bool = false) {
+        let wasVisible = panel.isVisible
+        resetUI()
+        island.message = message
+        island.happy = success
+        island.thinking = false
+        if wasVisible {
+            island.entrance = -Double.infinity
+            island.needsDisplay = true
+        } else { startEntrance() }
+        position(panel)
+        expire(success ? 1100 : 2100)
+    }
+    private func expire(_ ms:UInt64) {
+        hide = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds:ms*1_000_000) } catch { return }
+            self?.resetUI()
+        }
+    }
+
+    private func begin(held:Bool,manual:Bool) {
+        guard current == nil else { return }
+        pasteTestJob?.cancel()
+        pasteTestJob = nil
+        guard pending.isEmpty else { position(review); return }
+        screen = NSScreen.main
+        guard prefs.modelReady else { flash("Model loading…"); settings(); return }
+        refresh()
+        guard prefs.microphone else { settings(); permission(); return }
+        resetUI()
+        clearRecovery()
+        let input: Microphone
+        do { input = try Microphone() }
+        catch { prefs.feedback = error.localizedDescription; settings(); return }
+        let id = UUID()
+        current = id
+        mic = input
+        hold = held
+        limited = false
+        stopped = nil
+        lastFrames = 0
+        lastInput = now
+        island.start = now
+        island.message = ""
+        island.happy = false
+        island.thinking = false
+        island.reduced = defaults.bool(forKey:"reduced") || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        island.levels = Array(repeating:0,count:23)
+        island.needsDisplay = true
+        let originalPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let startClicks = Destination.clicks
+        Destination.route = ""
+        originPID = originalPID
+        focusLost = false
+        startEntrance()
+        position(panel)
+        keys.escape(true)
+        bar.button?.title = " ●"
+        bar.button?.imagePosition = .imageLeading
+        timer = Timer.scheduledTimer(timeInterval:1.0/25,target:self,selector:#selector(tick),userInfo:nil,repeats:true)
+        if let timer { RunLoop.main.add(timer,forMode:.common) }
+        let delay = defaults.bool(forKey:"balanced") ? 480 : 240
+        let stream = input.stream
+        let rate = input.rate
+        job = Task(priority:.userInitiated) {
+            do {
+                let output = try await speech.dictate(stream,rate:rate,delay:delay)
+                guard current == id else { return }
+                await complete(output)
+            } catch {
+                guard current == id else { return }
+                discard()
+                prefs.feedback = error.localizedDescription
+                flash("Audio interrupted")
+            }
+        }
+        hint = manual ? "Mic test" : defaults.bool(forKey:"review") ? "Copy mode" :
+            !prefs.accessibility ? "Accessibility denied" : "No verified cursor"
+        destination = manual || defaults.bool(forKey:"review") ? nil : Destination.focused()
+        if destination != nil { hint = "Focus changed" }
+        else if !manual && prefs.accessibility && !defaults.bool(forKey:"review") {
+            hint = Destination.reason
+            // Some browsers expose their text tree only after the first accessibility request.
+            if let originalPID, Destination.canRetryFocus {
+                Destination.prepareEditor()
+                Task {
+                    for ms:UInt64 in [120,240,400] {
+                        try? await Task.sleep(nanoseconds:ms*1_000_000)
+                        guard current == id, mic != nil, !focusLost, startClicks == Destination.clicks,
+                              NSWorkspace.shared.frontmostApplication?.processIdentifier == originalPID else { return }
+                        destination = Destination.focused()
+                        hint = destination == nil ? Destination.reason : "Focus changed"
+                        if destination != nil || !Destination.canRetryFocus { return }
+                    }
+                }
+            }
+        }
+        if manual {
+            setup.orderOut(nil)
+            Task {
+                try? await Task.sleep(nanoseconds:5_000_000_000)
+                if current == id && mic != nil { finish() }
+            }
+        }
+    }
+    @objc private func tick() {
+        if let input = mic {
+            let reading = input.reading
+            if reading.count != lastFrames { lastFrames = reading.count; lastInput = now }
+            if !input.running || now-lastInput > 2 {
+                discard()
+                flash("Check microphone")
+                return
+            }
+            island.levels.removeFirst()
+            island.levels.append(reading.level)
+            if now-island.start >= 60 { limited = true; finish() }
+        } else if let end = stopped, now-end > 30 {
+            discard()
+            flash("Time limit")
+        }
+        island.needsDisplay = true
+    }
+    @objc private func finish() {
+        guard let input = mic else { return }
+        stopped = now
+        hold = false
+        mic = nil
+        input.stop()
+        bar.button?.title = ""
+        island.thinking = true
+    }
+    private func endSession() {
+        timer?.invalidate()
+        timer = nil
+        current = nil
+        destination = nil
+        originPID = nil
+        job = nil
+        hold = false
+        bar.button?.title = ""
+    }
+    @objc private func discard() {
+        pasteTestJob?.cancel()
+        pasteTestJob = nil
+        job?.cancel()
+        mic?.stop()
+        mic = nil
+        endSession()
+        resetUI()
+        clearRecovery()
+    }
+    private func complete(_ output:Transcription) async {
+        guard let id = current, let end = stopped else { discard(); return }
+        let text = DictationFormat.render(output.text,mode:defaults.string(forKey:"formatMode") ?? "smart")
+        guard !text.isEmpty else { endSession(); flash("No speech"); return }
+        refresh()
+        let outcome: Delivery
+        if limited { outcome = .bubble("60 s limit") }
+        else if !focusLost, let target = destination, !defaults.bool(forKey:"review") {
+            outcome = await target.deliver(text)
+        } else { outcome = .bubble(hint) }
+        guard current == id, !Task.isCancelled else { return }
+        let route = pasteDetails(destination)
+        endSession()
+        let elapsed = now-end
+        switch outcome {
+        case .typed, .pasted:
+            let verb: String
+            if case .typed = outcome { verb = "Typed" } else { verb = "Pasted" }
+            prefs.last = verb + String(format:" in %.2f s",elapsed) + route
+            flash(verb + String(format:"  ✓  %.2f s",elapsed),success:true)
+            return
+        case .sent:
+            prefs.last = String(format:"Unverified • %.2f s",elapsed) + route
+            flash("Sent to field")
+            recovery = text
+            recoveryTimer = Task { [weak self] in
+                do { try await Task.sleep(nanoseconds:60_000_000_000) } catch { return }
+                self?.clearRecovery()
+            }
+        case .bubble(let reason):
+            prefs.last = reason + String(format:" • %.2f s",elapsed) + route
+            showBubble(text,reason:reason)
+        }
+    }
+    private func pasteDetails(_ target:Destination?) -> String {
+        guard let target else { return "" }
+        let route = Destination.route.isEmpty ? "No write" : Destination.route
+        return " · " + target.role + " · " + route
+    }
+    // A real paste through the same pipeline, using only a fixed test sentence.
+    // The delay gives the user a chance to focus a disposable text field.
+    @objc private func testPaste() {
+        guard current == nil, pasteTestJob == nil, pending.isEmpty else { return }
+        refresh()
+        guard prefs.accessibility, !defaults.bool(forKey:"review") else {
+            prefs.last = prefs.accessibility ? "Turn off copy-only mode" : "Accessibility denied"
+            settings()
+            return
+        }
+        setup.orderOut(nil)
+        screen = NSScreen.main
+        flash("Click a text field")
+        hide?.cancel()
+        keys.escape(true)
+        pasteTestJob = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds:3_000_000_000) } catch { return }
+            guard let self, !Task.isCancelled, self.current == nil else { return }
+            Destination.route = ""
+            let app = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let clicks = Destination.clicks
+            var target = Destination.focused()
+            if target == nil && Destination.canRetryFocus {
+                Destination.prepareEditor()
+                for ms:UInt64 in [120,240,400] {
+                    do { try await Task.sleep(nanoseconds:ms*1_000_000) } catch { return }
+                    guard !Task.isCancelled, self.current == nil else { return }
+                    guard app == NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                          clicks == Destination.clicks else {
+                        self.pasteTestJob = nil
+                        self.flash("Test cancelled")
+                        return
+                    }
+                    target = Destination.focused()
+                    if target != nil || !Destination.canRetryFocus { break }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            let result: Delivery
+            if let target { result = await target.deliver("PurrType paste test.") }
+            else { result = .bubble(Destination.reason) }
+            guard !Task.isCancelled, self.current == nil else { return }
+            self.pasteTestJob = nil
+            let details = self.pasteDetails(target) + (self.prefs.postEvents ? " · Post on" : " · Post off")
+            switch result {
+            case .typed, .pasted:
+                self.prefs.last = "Test confirmed" + details
+                self.flash("Test passed",success:true)
+            case .sent:
+                self.prefs.last = "Test unverified" + details
+                self.flash("Test sent",success:true)
+            case .bubble(let reason):
+                self.prefs.last = "Test · " + reason + details
+                self.showBubble("PurrType paste test.",reason:reason)
+            }
+        }
+    }
+
+    private func clearRecovery() {
+        recoveryTimer?.cancel()
+        recoveryTimer = nil
+        recovery = ""
+    }
+    @objc private func showRecovery() {
+        guard current == nil, !recovery.isEmpty else { return }
+        let text = recovery
+        clearRecovery()
+        showBubble(text,reason:"Check your field first")
+    }
+    private func showBubble(_ text:String,reason:String) {
+        resetUI()
+        pending = text
+        let bubble = Bubble(text:text,hint:reason,copy:{ [weak self] in self?.copyText() },
+                            close:{ [weak self] in self?.discard() })
+        review.setContentSize(bubble.frame.size)
+        review.contentView = bubble
+        keys.escape(true)
+        position(review)
+        expire(60000)
+    }
+    @objc private func copyText() {
+        guard !pending.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        if NSPasteboard.general.setString(pending,forType:.string) { flash("Copied  ✓",success:true) }
+    }
+    func applicationWillTerminate(_ note: Notification) {
+        discard()
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+        keys.stop()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+}

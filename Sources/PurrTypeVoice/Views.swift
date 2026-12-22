@@ -1,0 +1,143 @@
+import SwiftUI
+import AppKit
+
+@MainActor
+final class Preferences: ObservableObject {
+    @Published var status = "Loading Voxtral…"
+    @Published var modelReady = false
+    @Published var loading = false
+    @Published var microphone = false
+    @Published var accessibility = false
+    @Published var postEvents = false
+    @Published var accessReport = ""
+    var checkAccess: (() -> Void)?
+    var reveal: (() -> Void)?
+    var pasteTest: (() -> Void)?
+    @Published var shortcutOK = true
+    @Published var last = ""
+    @Published var feedback = ""
+    @Published var alternate = UserDefaults.standard.bool(forKey:"alternate") {
+        didSet { UserDefaults.standard.set(alternate,forKey:"alternate"); changed?() }
+    }
+    var changed: (() -> Void)?
+    var shortcut: String { alternate ? "⌃ ⇧ D" : "⌃ ⌥ Space" }
+    var voice: (() -> Void)?
+    var access: (() -> Void)?
+    var retry: (() -> Void)?
+    var test: (() -> Void)?
+    var login: (() -> Void)?
+    @Published var launch = false
+}
+
+struct Setup: View {
+    @ObservedObject var prefs: Preferences
+    @AppStorage("toggle") var toggle = false
+    @AppStorage("balanced") var balanced = false
+    @AppStorage("nativeFirst") var nativeFirst = false
+    @AppStorage("formatMode") var formatMode = "smart"
+    @AppStorage("review") var review = false
+    @AppStorage("reduced") var reduced = false
+    var body: some View {
+        ScrollView {
+        VStack(alignment:.leading, spacing:10) {
+            HStack {
+                Image(systemName:"cat.fill").font(.system(size:36)).foregroundStyle(.purple)
+                VStack(alignment:.leading, spacing:3) {
+                    Text("PurrType").font(.title.bold())
+                    Text("Mistral Voxtral  •  English  •  On this Mac").foregroundStyle(.secondary)
+                }
+                Spacer()
+                if prefs.loading { ProgressView().controlSize(.small) }
+                else if !prefs.modelReady { Button("Retry") { prefs.retry?() } }
+            }
+            Text(prefs.status).font(.callout).lineLimit(3).fixedSize(horizontal:false, vertical:true)
+            VStack(alignment:.leading, spacing:9) {
+                HStack {
+                    Text(toggle ? "Press to start and stop" : "Hold to speak").font(.headline)
+                    Spacer()
+                    Picker("",selection:$prefs.alternate) {
+                        Text("⌃ ⌥ Space").tag(false)
+                        Text("⌃ ⇧ D").tag(true)
+                    }.labelsHidden().frame(width:142)
+                }
+                Text(prefs.shortcutOK ? "Place your cursor in Notes. Speak when the kitten appears. Escape cancels." : "Shortcut unavailable. Pick the other shortcut or use the menu bar.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Toggle("Tap to start, tap again to stop",isOn:$toggle)
+            }.padding(14).background(Color.purple.opacity(0.10),in:RoundedRectangle(cornerRadius:14))
+            HStack {
+                Label("Microphone",systemImage:"mic.fill")
+                Spacer()
+                Button(prefs.microphone ? "Allowed" : "Enable") { prefs.voice?() }.disabled(prefs.microphone)
+            }
+            VStack(alignment:.leading,spacing:9) {
+                HStack {
+                    Label("Automatic paste",systemImage:"keyboard").font(.headline)
+                    Spacer()
+                    if prefs.accessibility && prefs.postEvents {
+                        Label("Ready",systemImage:"checkmark.circle.fill").foregroundStyle(.green).font(.caption)
+                    } else {
+                        Label("Needs access",systemImage:"exclamationmark.circle.fill").foregroundStyle(.orange).font(.caption)
+                    }
+                }
+                HStack(spacing:16) {
+                    Label("Accessibility",systemImage:prefs.accessibility ? "checkmark.circle.fill" : "xmark.circle")
+                        .foregroundStyle(prefs.accessibility ? Color.green : Color.secondary)
+                    Label("Keyboard events",systemImage:prefs.postEvents ? "checkmark.circle.fill" : "xmark.circle")
+                        .foregroundStyle(prefs.postEvents ? Color.green : Color.secondary)
+                }.font(.caption)
+                if !prefs.accessibility || !prefs.postEvents {
+                    Text("Open Accessibility. If PurrType is already enabled, remove the old entry, add the current app and reopen it.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                HStack {
+                    Button("Open access settings") { prefs.access?() }
+                    Button("Show app") { prefs.reveal?() }
+                    Spacer()
+                    Button("Recheck") { prefs.checkAccess?() }
+                }.controlSize(.small)
+                HStack {
+                    Button("Test auto-paste") { prefs.pasteTest?() }.disabled(!prefs.accessibility || review)
+                    Text("Switch to a blank note within 3 seconds.").font(.caption).foregroundStyle(.secondary)
+                }.controlSize(.small)
+                if !prefs.accessReport.isEmpty {
+                    Text(prefs.accessReport).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+            Text("Auto-paste briefly uses the clipboard. Click the bubble to copy if there’s no supported field. Audio stays local.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Divider()
+            HStack {
+                Text("Recognition")
+                Spacer()
+                Picker("",selection:$balanced) {
+                    Text("Fast").tag(false)
+                    Text("Balanced").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:190)
+            }
+            HStack {
+                Text("Text")
+                Spacer()
+                Picker("",selection:$formatMode) {
+                    Text("Smart").tag("smart")
+                    Text("Clean").tag("clean")
+                    Text("Verbatim").tag("verbatim")
+                }.labelsHidden().pickerStyle(.segmented).frame(width:260)
+            }
+            Toggle("Try native typing before Paste",isOn:$nativeFirst)
+            Toggle("Always show copy bubble (disable typing and paste)",isOn:$review)
+            Toggle("Reduce motion",isOn:$reduced)
+            Toggle("Open at login",isOn:Binding(get:{ prefs.launch },set:{ _ in prefs.login?() }))
+            if !prefs.feedback.isEmpty { Text(prefs.feedback).font(.caption).foregroundStyle(.secondary) }
+            Divider()
+            HStack {
+                Text(prefs.last.isEmpty ? "60 s per take   •   Press Esc to discard" : prefs.last)
+                    .lineLimit(2).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Spacer()
+                Button("Mic test • 5 sec") { prefs.test?() }.disabled(!prefs.modelReady || !prefs.microphone)
+                Button("Done") { NSApp.keyWindow?.orderOut(nil) }.buttonStyle(.borderedProminent)
+            }
+        }.padding(22).frame(width:460)
+        }.tint(.purple)
+    }
+}
+

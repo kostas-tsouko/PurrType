@@ -1,0 +1,97 @@
+import AppKit
+
+
+final class IslandView: NSView {
+    var start = ProcessInfo.processInfo.systemUptime
+    var entrance = -Double.infinity
+    var thinking = false
+    var happy = false
+    var message = ""
+    var reduced = false
+    var levels = [Double](repeating: 0, count: 23)
+    override var isFlipped: Bool { true }
+    let violet = NSColor(srgbRed: 0.74, green: 0.52, blue: 1, alpha: 1)
+    let rose = NSColor(srgbRed: 1, green: 0.62, blue: 0.85, alpha: 1)
+
+    func cat(_ time: Double, happy: Bool, origin: NSPoint = NSPoint(x:18,y:11), size:CGFloat = 2, opacity:CGFloat = 1) {
+        let grid = [
+            "..v.........v..",
+            "..vv.......vv..",
+            "..vpv.....vpv..",
+            "..vppvvvvvppv..",
+            ".vvvvvvvvvvvvv.",
+            ".vvvvvvvvvvvvv.",
+            ".vvkkvvvvvkkvv.",
+            "vvvwkvvvvvwkvvv",
+            "vvvkkvvvvvkkvvv",
+            "wwpvvvvkvvvvpww",
+            ".vvvvvkpkvvvvv.",
+            "wwvvvvvkvvvvvww",
+            "..vvvvvvvvvvv..",
+            "....vvvvvvv...."
+        ]
+        let colors: [Character:NSColor] = ["v": violet,"p":rose,"w":.white,"k":.black]
+        // Keep the full ear silhouette anchored to the head during each blink.
+        let blink = time.truncatingRemainder(dividingBy: 3.4) > 3.28
+        for (row,line) in grid.enumerated() {
+            for (col,pixel) in line.enumerated() {
+                guard var color = colors[pixel] else { continue }
+                if (6...8).contains(row) && (blink || happy) {
+                    let eyeCenter = col == 3 || col == 11
+                    let eyeEdge = col == 2 || col == 4 || col == 10 || col == 12
+                    let smile = (eyeCenter && row == 6) || (eyeEdge && row == 7)
+                    let close = row == 7 && (eyeCenter || col == 4 || col == 10)
+                    color = (happy ? smile : close) ? .black : violet
+                }
+                color.withAlphaComponent(opacity).setFill()
+                NSRect(x:origin.x+CGFloat(col)*size,y:origin.y+CGFloat(row)*size,width:size,height:size).fill()
+            }
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.current?.cgContext.clear(bounds)
+        let time = ProcessInfo.processInfo.systemUptime - start
+        let cycle = reduced ? 0 : time
+        let motion = IslandMotion.sample(elapsed:ProcessInfo.processInfo.systemUptime-entrance,reduced:reduced)
+        let width = CGFloat(motion.width), height = CGFloat(motion.height)
+        let frame = NSRect(x:bounds.midX-width/2,y:bounds.midY-height/2,width:width,height:height)
+        let outline = NSBezierPath(roundedRect:frame,xRadius:height/2,yRadius:height/2)
+        NSGradient(starting:NSColor(calibratedWhite:0.075,alpha:0.99),
+                   ending:NSColor(calibratedWhite:0.025,alpha:0.99))?.draw(in:outline,angle:90)
+        NSGraphicsContext.saveGraphicsState()
+        outline.addClip()
+        let pixel = CGFloat(2*motion.catScale)
+        let center = CGFloat(motion.catCenter)
+        let catAlpha = CGFloat(max(0,min(1,(motion.height-20)/22)))
+        cat(cycle,happy:happy,origin:NSPoint(x:center-7.5*pixel,y:bounds.midY-7*pixel),size:pixel,opacity:catAlpha)
+        let alpha = CGFloat(motion.content)
+        guard alpha > 0 else { NSGraphicsContext.restoreGraphicsState(); return }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .medium)
+        let attr: [NSAttributedString.Key:Any] = [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(alpha)]
+        if !message.isEmpty {
+            (message as NSString).draw(at: NSPoint(x: 62, y: 15), withAttributes: attr)
+        } else if thinking {
+            for i in 0..<3 {
+                violet.withAlphaComponent(alpha).setFill()
+                let y = 22.0 + 3.0*sin(10*cycle - Double(i))
+                NSBezierPath(ovalIn: NSRect(x: CGFloat(108+i*16), y:y, width:7, height:7)).fill()
+            }
+        } else {
+            for i in 0..<23 {
+                let x = Double(i)
+                let level = levels[i]
+                let h = (4 + 25 * level) * Double(alpha)
+                let clearance = min(1,max(0,(64+x*5-Double(center)-16)/10))
+                (i % 3 == 0 ? rose : violet).withAlphaComponent(alpha*CGFloat(clearance)).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 64+x*5, y: 25-h/2, width: 3, height: h), xRadius: 1.5, yRadius: 1.5).fill()
+            }
+            (String(format: "%d:%02d", max(0,Int(time))/60, max(0,Int(time))%60) as NSString).draw(at: NSPoint(x: 196, y: 15), withAttributes: attr)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor.white.withAlphaComponent(0.06).setStroke()
+        outline.lineWidth = 0.75
+        outline.stroke()
+    }
+}
+

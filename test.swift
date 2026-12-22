@@ -1,0 +1,163 @@
+
+let cases = [
+    ("Hey, um, Alex, can you, uh, send me the latest version of the website by Friday morning?", "Hey Alex, can you send me the latest version of the website by Friday morning?"),
+    ("Um, can we, uh, move the demo to Friday at 3?", "Can we move the demo to Friday at 3?"),
+    ("Please do not deploy the update today.", "Please do not deploy the update today."),
+    ("Send it to Anna, not Alex.", "Send it to Anna, not Alex."),
+    ("The total is 2,400 euros.", "The total is 2,400 euros."),
+    ("Please review the React query hook in Jira.", "Please review the React query hook in Jira."),
+    ("Ah, we might be late.", "We might be late."),
+    ("I like humming.", "I like humming.")
+]
+for (input, expected) in cases {
+    precondition(clean(input) == expected, "Unexpected result for " + input)
+}
+print("Eight cleanup checks passed.")
+
+for ms in [240, 480] {
+    for count in [0, 1, 1280, 3839, 3840, 3841, 16000, 319999, 320000] {
+        let signal = (0..<count).map { Float($0) }
+        var packetizer = Packets(milliseconds: ms)
+        var received = [Float]()
+        var index = 0
+        while index < signal.count {
+            let upper = min(signal.count, index + 997)
+            packetizer.append(Array(signal[index..<upper])) { part in
+                precondition(part.count == ms * 16)
+                received.append(contentsOf: part)
+            }
+            index = upper
+        }
+        received += packetizer.drain()
+        precondition(received == signal, "Chunk order or audio tail changed")
+        precondition(packetizer.drain().isEmpty)
+    }
+}
+print("Audio ordering and final chunk checks passed.")
+
+// Exercise the actual Core Audio converter without requesting microphone access.
+for rate in [16_000, 44_100, 48_000] {
+    let source = try Mono16k(rate: Double(rate))
+    var output: [Float] = []
+    for offset in stride(from: 0, to: rate, by: 1024) {
+        let count = min(1024, rate - offset)
+        let chunk: [Float] = (0..<count).map { index in
+            let angle = Double(offset + index) * 2.0 * Double.pi * 440.0 / Double(rate)
+            return Float(sin(angle) * 0.3)
+        }
+        output.append(contentsOf: try source.process(chunk))
+    }
+    output.append(contentsOf: try source.process(nil))
+    precondition(abs(output.count - 16_000) < 160, "Unexpected frame count at \(rate) Hz")
+    precondition(output.contains { abs($0) > 0.1 }, "Empty resampled signal")
+}
+print("16, 44.1 and 48 kHz converter checks passed.")
+
+var gate = Activity()
+gate.add(Array(repeating:0, count:80_000))
+precondition(!gate.detected)
+gate.add([1] + Array(repeating:0,count:319))
+precondition(!gate.detected)
+gate.add(Array(repeating:0.02,count:1600))
+precondition(gate.detected)
+print("Audio activity checks passed.")
+
+let formattingCases = [
+    ("First we need this then this then this", "1. We need this\n2. This\n3. This"),
+    ("Um, first, fix login, then add tests, and then open a PR.", "1. Fix login\n2. Add tests\n3. Open a PR"),
+    ("First, check Jira. Second, email Anna. Finally, do not deploy.", "1. Check Jira\n2. Email Anna\n3. Do not deploy"),
+    ("Bullet point React, bullet point TypeScript", "- React\n- TypeScript"),
+    ("Goal: Review the PR. Constraints: Do not deploy. Output format: A table.", "## Goal\nReview the PR.\n\n## Constraints\nDo not deploy.\n\n## Output format\nA table."),
+    ("Okay, please please keep the API.", "Please keep the API."),
+    ("First if it fails then retry then stop.", "First if it fails then retry then stop."),
+    ("First check the logs then call Alex.", "1. Check the logs\n2. Call Alex"),
+    ("Please send 2,400 euros to Anna, not Alex.", "Please send 2,400 euros to Anna, not Alex."),
+    ("Keep https://example.com/v1.2 intact.", "Keep https://example.com/v1.2 intact."),
+    ("If the server is down, then wait.", "If the server is down, then wait.")
+]
+for (input,expected) in formattingCases {
+    let output = DictationFormat.render(input,mode:"smart")
+    precondition(output == expected, "Unexpected formatting for \(input) → \(output)")
+    precondition(DictationFormat.render(input,mode:"verbatim") == input)
+    precondition(DictationFormat.render(input,mode:"clean") == clean(input))
+}
+print("Formatting and verbatim checks passed.")
+precondition(DictationFormat.render("Bullet point, no tracking. Bullet point, no accounts.",mode:"smart") == "- no tracking\n- no accounts")
+precondition(DictationFormat.render("Goal colon fix checkout. Constraints colon keep Stripe.",mode:"smart") == "## Goal\nfix checkout.\n\n## Constraints\nkeep Stripe.")
+
+precondition(DictationFormat.render("I need three changes. First, fix login. Then, add tests. Finally, run lint.",mode:"smart") == "I need three changes.\n\n1. Fix login\n2. Add tests\n3. Run lint")
+precondition(DictationFormat.render("This is the goal. New paragraph, keep all current routes.",mode:"smart") == "This is the goal.\n\nkeep all current routes.")
+precondition(DictationFormat.render("First, update macOS, then fix iOS, then do not deploy.",mode:"smart") == "1. Update macOS\n2. Fix iOS\n3. Do not deploy")
+print("Additional layout checks passed.")
+
+let colors = "The thing that I want is\n\n1. Blue\n2. Yellow\n3. Red\n4. Green"
+for input in [
+    "First, the thing that I want is blue, then yellow, then red, then green.",
+    "The thing that I want is first blue, then yellow, then red, then green.",
+    "The thing that I want is blue, then yellow, then red, then green."
+] {
+    precondition(DictationFormat.render(input,mode:"smart") == colors, "List lead-in was not preserved: \(input)")
+}
+precondition(DictationFormat.render("The thing that I want is blue.",mode:"smart") == "The thing that I want is blue.")
+precondition(DictationFormat.render("First, fix login, then create tests.",mode:"smart") == "1. Fix login\n2. Create tests")
+print("Five additional list lead-in checks passed.")
+
+let opening = IslandMotion.sample(elapsed:0,reduced:false)
+let circle = IslandMotion.sample(elapsed:0.085,reduced:false)
+let middle = IslandMotion.sample(elapsed:0.19,reduced:false)
+let finished = IslandMotion.sample(elapsed:IslandMotion.duration,reduced:false)
+let reducedMotion = IslandMotion.sample(elapsed:0,reduced:true)
+precondition(opening.width == opening.height && opening.height == 9)
+precondition(abs(circle.width-circle.height) < 0.001 && circle.height > 49)
+precondition(middle.width > 50 && middle.width < 250 && middle.height == 50)
+precondition(abs(finished.width-250) < 0.001 && finished.content > 0.99)
+precondition(abs(finished.catCenter-33) < 0.001 && reducedMotion.width == finished.width)
+print("Five motion geometry checks passed.")
+
+let sequenceCases = [
+    ("Okay, so let's say that we have a list of supermarket and the following is the list. First, it's tomato. Then, it's iajiki. Then, it's aguri. Then, it's salad.",
+     "Shopping list\n\n1. Tomato\n2. Iajiki\n3. Aguri\n4. Salad"),
+    ("The thing that I want is blue, yellow, green, red.",
+     "The thing that I want is\n\n1. Blue\n2. Yellow\n3. Green\n4. Red"),
+    ("The thing that I want is blue, yellow, green and red.",
+     "The thing that I want is\n\n1. Blue\n2. Yellow\n3. Green\n4. Red"),
+    ("What we need is React, TypeScript, and macOS.",
+     "What we need is\n\n1. React\n2. TypeScript\n3. macOS"),
+    ("First this then this then that", "1. This\n2. This\n3. That"),
+    ("This, then this, then that.", "1. This\n2. This\n3. That"),
+    ("Check the build. Then, fix tests. Then, do not deploy.", "1. Check the build\n2. Fix tests\n3. Do not deploy"),
+    ("Here's my plan. First, open Xcode. Then build. Then test.", "Here's my plan.\n\n1. Open Xcode\n2. Build\n3. Test"),
+    ("First, it’s red. Then, it’s yellow. Then, it’s green.", "1. Red\n2. Yellow\n3. Green"),
+    ("First it's fine, then it's not fine, then it's fine.", "1. It's fine\n2. It's not fine\n3. It's fine")
+]
+for (input,expected) in sequenceCases {
+    let output = DictationFormat.render(input,mode:"smart")
+    precondition(output == expected, "Unexpected list for \(input) → \(output)")
+    precondition(DictationFormat.render(input,mode:"verbatim") == input)
+    precondition(DictationFormat.render(input,mode:"clean") == clean(input))
+}
+for input in ["If it fails then retry then stop.", "We met then went home.", "Back then it worked, then it broke.",
+              "The thing that I want is blue, not yellow, not green.", "What I need is 2,400 euros, by Friday.",
+              "I sent an email, read a book, went home.", "The thing that I want is blue, yellow.",
+              "Open a file, then if it fails, then stop.", "I said \"this then this then that\"."] {
+    precondition(DictationFormat.render(input,mode:"smart") == input, "False list: \(input)")
+}
+print("Screenshot, sequence and ordinary prose checks passed.")
+
+for id in ["com.openai.codex","com.openai.chat","com.openai.chatgpt"] {
+    precondition(PastePolicy.isChat(id) && PastePolicy.preferPaste(id))
+}
+precondition(PastePolicy.preferPaste("com.google.chrome"))
+precondition(!PastePolicy.preferPaste("com.apple.notes"))
+precondition(PastePolicy.input(role:"AXTextArea",editable:nil,writable:false,composer:false))
+precondition(PastePolicy.input(role:"AXGroup",editable:nil,writable:false,composer:true))
+precondition(!PastePolicy.input(role:"AXWebArea",editable:nil,writable:false,composer:false))
+precondition(!PastePolicy.input(role:"AXButton",editable:nil,writable:false,composer:true))
+precondition(PastePolicy.advanced(from:0,to:10))
+precondition(!PastePolicy.advanced(from:nil,to:10))
+precondition(!PastePolicy.advanced(from:4,to:4))
+for native in [true,false] {
+    precondition(PastePolicy.dispatched(native:native,observed:false) == .sent)
+    precondition(PastePolicy.dispatched(native:native,observed:true) == (native ? .typed : .pasted))
+}
+print("ChatGPT routing, editor and post-dispatch checks passed.")
