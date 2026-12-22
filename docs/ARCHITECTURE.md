@@ -62,9 +62,9 @@ delivered, shown in the bubble, and retained for recovery.
 - `sentences(_:)` splits on `(?<=[.!?])\s+` (case-tolerant) and then
   `splitRunOn`: sentences >14 words split at the earliest strong clause cue
   (`what i want is to`, `at the end i want`, `i want you to`,
-  `make sure you`, `don't`, `do not`) that leaves ≥4 words before it and
-  does not follow "and/or". Recursive; cue-initial and cue-free text is
-  untouched.
+  `make sure you`, `don't`, `do not`, `i want an explanation` and similar
+  expected-output openers) that leaves ≥4 words before it and does not
+  follow "and/or". Recursive; cue-initial and cue-free text is untouched.
 - `classify(_:)` priority: label grammar (`the first issue is that…`,
   `the goal is…`, plural-tolerant) → role (`act as`, `you are a`) →
   what-I-want (`what I want is to…`) → expected output (`at the end I

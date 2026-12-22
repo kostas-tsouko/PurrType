@@ -151,6 +151,8 @@ let evalCases: [(category:String, input:String, expected:String)] = [
      "## Role\n\nAct as a senior React developer.\n\n## Context\n\nWe have a checkout page that is really slow.\n\n## Tasks\n\n1. Investigate the performance find unnecessary renders.\n2. Improve the loading time.\n\n## Constraints\n\n- Don't change the API.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
     ("run-on","i want you to act as a senior react developer we have a checkout page that is really slow",
      "i want you to act as a senior react developer we have a checkout page that is really slow"),
+    ("run-on","Don't change the API and don't introduce dependencies I want an explanation of what you changed and why.",
+     "## Constraints\n\n- Don't change the API.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
 ]
 
 var evalFailures = [String]()

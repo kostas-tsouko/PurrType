@@ -161,7 +161,10 @@ enum PromptStructure {
     private static let runOnCues = [
         "what i want is to", "what i need is to", "what we want is to", "what we need is to",
         "at the end i want", "at the end i need", "at the end we want", "at the end we need",
-        "i want you to", "i need you to", "make sure you", "don't", "don’t", "do not"
+        "i want you to", "i need you to", "make sure you", "don't", "don’t", "do not",
+        "i want an explanation", "i want a summary", "i want a list", "i want a table",
+        "i want a report", "i want a breakdown", "i want an analysis", "i want the output",
+        "i need an explanation", "i need a summary", "i need the output"
     ]
 
     // Long run-ons are split at the earliest strong cue that leaves a real
