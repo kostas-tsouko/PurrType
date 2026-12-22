@@ -38,6 +38,7 @@ final class Preferences: ObservableObject {
     var shortcut: String { alternate ? "⌃ ⇧ D" : "⌃ ⌥ Space" }
     var voice: (() -> Void)?
     var access: (() -> Void)?
+    var postAccess: (() -> Void)?
     var retry: (() -> Void)?
     var test: (() -> Void)?
     var login: (() -> Void)?
@@ -117,12 +118,20 @@ struct Setup: View {
                     Label("Keyboard events",systemImage:prefs.postEvents ? "checkmark.circle.fill" : "xmark.circle")
                         .foregroundStyle(prefs.postEvents ? Color.green : Color.secondary)
                 }.font(.caption)
-                if !prefs.accessibility || !prefs.postEvents {
+                if !prefs.accessibility {
                     Text("Open Accessibility. If PurrType is already enabled, remove the old entry, add the current app and reopen it.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     HStack {
                         Button("Open access settings") { prefs.access?() }
                         Button("Show app") { prefs.reveal?() }
+                        Spacer()
+                        Button("Recheck") { prefs.checkAccess?() }
+                    }.controlSize(.small)
+                } else if !prefs.postEvents {
+                    Text("Accessibility is on. macOS asks separately for posting keys, which the ⌘V fallback needs. Choose Allow when macOS prompts.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    HStack {
+                        Button("Allow keyboard events") { prefs.postAccess?() }.buttonStyle(.borderedProminent)
                         Spacer()
                         Button("Recheck") { prefs.checkAccess?() }
                     }.controlSize(.small)

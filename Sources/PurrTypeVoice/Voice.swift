@@ -73,6 +73,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prefs.retry = { [weak self] in self?.load() }
         prefs.voice = { [weak self] in self?.permission() }
         prefs.access = { [weak self] in self?.requestPasteAccess() }
+        prefs.postAccess = { [weak self] in self?.requestPostAccess() }
         prefs.reveal = { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
         prefs.checkAccess = { [weak self] in self?.refresh() }
         prefs.pasteTest = { [weak self] in self?.testPaste() }
@@ -128,6 +129,13 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         privacy("Accessibility")
         refresh()
+    }
+    private func requestPostAccess() {
+        if !CGPreflightPostEventAccess() { _ = CGRequestPostEventAccess() }
+        refresh()
+        // If the prompt was dismissed or denied, show the pane where the
+        // grant lives so the user is never stuck on a red status with no path.
+        if !CGPreflightPostEventAccess() { privacy("Accessibility") }
     }
     func applicationDidBecomeActive(_ notification: Notification) { refresh() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
