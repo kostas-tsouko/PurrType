@@ -177,3 +177,19 @@ for bundle in ["com.openai.codex","com.openai.chat","com.openai.chatgpt","com.ap
     }
 }
 print("120 missing-control policy checks passed.")
+let promptCases = [
+    ("Okay, so let's say that we have a list of supermarket in the following is the list. First, it's tomato. Then, it's jajiki. Then, it's anguri. Then, it's salad.", "Shopping list\n\n1. Tomato\n2. Jajiki\n3. Anguri\n4. Salad"),
+    ("Task: Fix paste. Current behavior: Nothing happens. Expected behavior: Paste once. Acceptance criteria: First, keep focus, then do not submit.", "## Task\nFix paste.\n\n## Current behavior\nNothing happens.\n\n## Expected behavior\nPaste once.\n\n## Acceptance criteria\n1. Keep focus\n2. Do not submit"),
+    ("Role colon Editor. Audience colon Developers. Tone colon Direct. Output format colon Three bullets.", "## Role\nEditor.\n\n## Audience\nDevelopers.\n\n## Tone\nDirect.\n\n## Output format\nThree bullets."),
+    ("Input: https://example.com/v1.2. Task: Check it. Constraints: Do not deploy.", "## Input\nhttps://example.com/v1.2.\n\n## Task\nCheck it.\n\n## Constraints\nDo not deploy."),
+    ("Checklist: First check focus then run tests.", "## Checklist\n- [ ] Check focus\n- [ ] Run tests"),
+    ("Checkbox keep Swift. Check box add tests.", "- [ ] keep Swift\n- [ ] add tests"),
+    ("Task: Fix login. New section, test cases: First check iOS then check macOS.", "## Task\nFix login.\n\n## Test cases\n1. Check iOS\n2. Check macOS"),
+    ("Check the checkbox before continuing.", "Check the checkbox before continuing."),
+    ("I have a goal. Context matters.", "I have a goal. Context matters.")
+]
+for (input,expected) in promptCases {
+    let output = DictationFormat.render(input,mode:"smart")
+    precondition(output == expected, "Unexpected prompt \(input) → \(output)")
+}
+print("Prompt layout checks passed.")

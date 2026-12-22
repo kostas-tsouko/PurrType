@@ -130,47 +130,68 @@ enum DictationFormat {
         return heading + numbered(rows)
     }
 
+    // Section names are spoken explicitly. Keep the payload exactly as dictated,
+    // including negations, code and URLs. A single ordinary label stays prose.
+    private static let sectionRegex = try! NSRegularExpression(
+        pattern:#"(?i)(?:^|[.!?;]\s+)(?:new section[,:]?\s+)?(role|goal|task|context|background|input|instructions|requirements|constraints|output format|expected output|steps|examples?|audience|tone|avoid|acceptance criteria|current behavior|expected behavior|reproduction steps|test cases|non-goals|questions|deliverables|checklist)(?:\s+colon[,:]?|:|,|\.)\s+"#)
+    private static func layout(_ text:String) -> String {
+        text.replacingOccurrences(of:#"(?i)([.!?])\s+new paragraph[,. :]\s*"#,with:"$1\n\n",options:.regularExpression)
+            .replacingOccurrences(of:#"(?i)([.!?])\s+new line[,. :]\s*"#,with:"$1\n",options:.regularExpression)
+    }
+
+    private static func body(_ text:String, checklist:Bool = false) -> String {
+        let safe = !text.contains("://") && !text.contains("\u{60}") && !text.contains("\"") && !text.contains("“")
+        guard safe else { return text }
+        let formatted = layout(text).components(separatedBy:"\n").map { line -> String in
+            let check = line.range(of:#"(?i)^check\s?box[,:.\s]+"#,options:.regularExpression) != nil
+            let source = check ? line.replacingOccurrences(of:#"(?i)\bcheck\s?box\b"#,with:"bullet point",options:.regularExpression) : line
+            let result = list(source)
+            if result == source { return line }
+            if !check && !checklist { return result }
+            return result.replacingOccurrences(of:#"(?m)^(?:-|\d+\.) "#,with:"- [ ] ",options:.regularExpression)
+        }
+        return formatted.joined(separator:"\n")
+    }
+
+    private static func sections(_ text:String) -> String? {
+        let ns = text as NSString
+        let matches = sectionRegex.matches(in:text,range:NSRange(location:0,length:ns.length))
+        guard let first = matches.first, first.range.location == 0,
+              matches.count >= 2 || ns.substring(with:first.range(at:1)).lowercased() == "checklist" else { return nil }
+        var result = [String]()
+        for (i,m) in matches.enumerated() {
+            let start = NSMaxRange(m.range)
+            let end = i+1 == matches.count ? ns.length : matches[i+1].range.location + 1
+            guard end > start else { return nil }
+            let content = ns.substring(with:NSRange(location:start,length:end-start)).trimmingCharacters(in:.whitespaces)
+            let title = capital(ns.substring(with:m.range(at:1)).lowercased())
+            result.append("## " + title + "\n" + body(content,checklist:title == "Checklist"))
+        }
+        return result.joined(separator:"\n\n")
+    }
+
     static func render(_ input:String, mode:String) -> String {
         if mode == "verbatim" { return input.trimmingCharacters(in:.whitespacesAndNewlines) }
         let base = clean(input)
-        guard mode == "smart", !base.contains("\n"), !base.contains("://"),
-              !base.contains("\u{60}"), !base.contains("\""), !base.contains("“") else { return base }
+        guard mode == "smart", !base.contains("\n") else { return base }
+        if base.contains("://") || base.contains("\u{60}") || base.contains("\"") || base.contains("“") {
+            return sections(base) ?? base
+        }
         var s = base.replacingOccurrences(of:#"(?i)^(?:okay|ok|so|well|basically|you know),\s+(?=(?:first|please|can you|could you|i need|we need|bullet point|goal)\b)"#,with:"",options:.regularExpression)
         s = s.replacingOccurrences(of:#"(?i)\b(I|we|the|please)(?:,\s+|\s+)\1\b"#,with:"$1",options:.regularExpression)
         if s != base { s = capital(s) }
-        let pattern = #"(?i)(?:^|[.!?]\s+)(goal|context|requirements|constraints|output format|steps|examples)(?:\s+colon|:|,|\.)\s+"#
-        if let re = try? NSRegularExpression(pattern:pattern) {
-            let ns = s as NSString
-            let sections = re.matches(in:s,range:NSRange(location:0,length:ns.length))
-            if sections.count >= 2 && sections[0].range.location == 0 {
-                var out = [String]()
-                for (i,m) in sections.enumerated() {
-                    let end = i+1 == sections.count ? ns.length : sections[i+1].range(at:1).location
-                    let start = NSMaxRange(m.range)
-                    guard end > start else { return s }
-                    let body = ns.substring(with:NSRange(location:start,length:end-start)).trimmingCharacters(in:.whitespaces)
-                    let heading = capital(ns.substring(with:m.range(at:1)).lowercased())
-                    out.append("## " + heading + "\n" + list(body))
-                }
-                return out.joined(separator:"\n\n")
-            }
-        }
+        if let formatted = sections(s) { return formatted }
         // Preserve the request's introductory sentence when it enumerates tasks afterwards.
         if let split = s.range(of:#"(?i)(?:[.!?:]|\blist,)\s+(?=first(?:ly)?\b|bullet point\b)"#,options:.regularExpression) {
             let tail = String(s[split.upperBound...])
             let formatted = list(tail)
             if formatted != tail {
                 var heading = String(s[..<split.upperBound]).trimmingCharacters(in:.whitespaces)
-                let grocery = #"(?i)^(?:(?:okay|ok),?\s+)?(?:so\s+)?(?:let['’]s say (?:that )?)?(?:we have |i have )?(?:a |the )?(?:list of supermarket|supermarket list|shopping list|grocery list)(?:,? and the following is the list)?[.:,]?$"#
+                let grocery = #"(?i)^(?:(?:okay|ok),?\s+)?(?:so\s+)?(?:let['’]s say (?:that )?)?(?:we have |i have )?(?:a |the )?(?:list of supermarket|supermarket list|shopping list|grocery list)(?:,? (?:and|in) the following is the list)?[.:,]?$"#
                 if heading.range(of:grocery,options:.regularExpression) != nil { heading = "Shopping list" }
                 return heading + "\n\n" + formatted
             }
         }
-        let formatted = list(s)
-        if formatted != s { return formatted }
-        // A spoken layout command must occur at a sentence boundary.
-        s = s.replacingOccurrences(of:#"(?i)([.!?])\s+new paragraph[,. :]\s*"#,with:"$1\n\n",options:.regularExpression)
-        s = s.replacingOccurrences(of:#"(?i)([.!?])\s+new line[,. :]\s*"#,with:"$1\n",options:.regularExpression)
-        return s
+        return body(s)
     }
 }
