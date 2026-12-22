@@ -210,8 +210,10 @@ enum DictationFormat {
         var plan = FormatPlan()
         let text = LiteralText.transform(input,commands:mode == "smart") { masked in
             let rendered = renderPlain(masked,mode:mode)
+            let polished = GrammarPolish.apply(rendered.text)
             plan = rendered.plan
-            return rendered.text
+            for (key,value) in polished.substitutions { plan.substitutions[key] = value }
+            return polished.text
         }
         return (text, plan)
     }
@@ -259,5 +261,62 @@ enum DictationFormat {
            let implicit = listCore("First, " + s, implicit:true) { return (implicit, FormatPlan()) }
         if let semantic = PromptStructure.render(s) { return (semantic.text, semantic.plan) }
         return (body(s), FormatPlan())
+    }
+}
+
+// Conservative, deterministic grammar polish for dictated text. Only
+// unambiguous mechanical slips are fixed: missing apostrophes in common
+// contractions, the standalone pronoun "i", spacing before punctuation and
+// sentence-start capitalization. Ambiguous forms ("its" vs "it's", "lets")
+// and meaningful repetitions stay exactly as dictated. Runs while literals
+// are masked, so code, URLs and quoted payloads are never touched. Token-
+// changing fixes are recorded as plan substitutions for ContentCheck;
+// capitalization is invisible to the lowercased token comparison.
+enum GrammarPolish {
+    private static let contractions: [String:String] = [
+        "dont":"don't","cant":"can't","wont":"won't","doesnt":"doesn't","didnt":"didn't",
+        "isnt":"isn't","arent":"aren't","wasnt":"wasn't","werent":"weren't",
+        "havent":"haven't","hasnt":"hasn't","hadnt":"hadn't",
+        "couldnt":"couldn't","shouldnt":"shouldn't","wouldnt":"wouldn't",
+        "im":"I'm","ive":"I've","thats":"that's","whats":"what's",
+        "youre":"you're","youve":"you've","weve":"we've","theyre":"they're","theyve":"they've"
+    ]
+
+    static func apply(_ text:String) -> (text:String, substitutions:[String:String]) {
+        var s = text.replacingOccurrences(of:#"(?<=\S)[ \t]{2,}"#,with:" ",options:.regularExpression)
+        s = s.replacingOccurrences(of:#"([\p{L}\p{N}])[ \t]+([,;:.!?])"#,with:"$1$2",options:.regularExpression)
+        var substitutions = [String:String]()
+        do {
+            let keys = contractions.keys.sorted().joined(separator:"|")
+            let re = try! NSRegularExpression(pattern:"(?i)(?<![\\p{L}'’])(\(keys))(?![\\p{L}'’])")
+            let ns = s as NSString
+            let modified = NSMutableString(string:s)
+            for m in re.matches(in:s,range:NSRange(location:0,length:ns.length)).reversed() {
+                let found = ns.substring(with:m.range(at:1))
+                guard let replacement = contractions[found.lowercased()], replacement != found else { continue }
+                let cased = found.first?.isUppercase == true
+                    ? replacement.prefix(1).uppercased() + String(replacement.dropFirst()) : replacement
+                substitutions[found.lowercased()] = replacement.lowercased()
+                modified.replaceCharacters(in:m.range,with:cased)
+            }
+            s = modified as String
+        }
+        s = s.replacingOccurrences(of:#"(?<![\p{L}'’])i(?![\p{L}'’])"#,with:"I",options:.regularExpression)
+        s = s.replacingOccurrences(of:#"(?<![\p{L}'’])i(['’])(m|ve|d|ll)(?![\p{L}])"#,with:"I$1$2",options:.regularExpression)
+        do {
+            let re = try! NSRegularExpression(pattern:#"(?:^|(?<=[.!?…])[ \t]+)([a-z])"#)
+            let ns = s as NSString
+            let modified = NSMutableString(string:s)
+            for m in re.matches(in:s,range:NSRange(location:0,length:ns.length)).reversed() {
+                let location = m.range(at:1).location
+                let word = ns.substring(from:location).prefix(while:{ !$0.isWhitespace })
+                    .trimmingCharacters(in:CharacterSet(charactersIn:".,!?;:"))
+                if word.contains(where:{ "_./@=-()".contains($0) }) || word.first?.isNumber == true { continue }
+                if word.dropFirst().contains(where:{ $0.isUppercase }) { continue }
+                modified.replaceCharacters(in:m.range(at:1),with:ns.substring(with:m.range(at:1)).uppercased())
+            }
+            s = modified as String
+        }
+        return (s, substitutions)
     }
 }

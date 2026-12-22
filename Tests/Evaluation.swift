@@ -150,11 +150,20 @@ let evalCases: [(category:String, input:String, expected:String)] = [
     ("run-on","I want you to act as a senior React developer. We have a checkout page that is really slow what I want is to investigate the performance find unnecessary renders and improve the loading time don't change the API and don't introduce dependencies At the end I want an explanation of what you changed and why.",
      "## Role\n\nAct as a senior React developer.\n\n## Context\n\nWe have a checkout page that is really slow.\n\n## Tasks\n\n1. Investigate the performance find unnecessary renders.\n2. Improve the loading time.\n\n## Constraints\n\n- Don't change the API.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
     ("run-on","i want you to act as a senior react developer we have a checkout page that is really slow",
-     "i want you to act as a senior react developer we have a checkout page that is really slow"),
+     "I want you to act as a senior react developer we have a checkout page that is really slow"),
     ("run-on","Don't change the API and don't introduce dependencies I want an explanation of what you changed and why.",
      "## Constraints\n\n- Don't change the API.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
     ("comma-joins","I want you to act as a senior React developer. We have a checkout page that is really slow. What I want is to investigate the performance behind the slow components, improve the loading time,. Don't change the API, don't add new dependencies. At the end I want an explanation of what you changed and why.",
      "## Role\n\nAct as a senior React developer.\n\n## Context\n\nWe have a checkout page that is really slow.\n\n## Tasks\n\n1. Investigate the performance behind the slow components.\n2. Improve the loading time.\n\n## Constraints\n\n- Don't change the API.\n- Don't add new dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
+    // Grammar polish: unambiguous mechanical fixes, meaning preserved.
+    ("grammar","i need you to fix the login page and dont change the backend",
+     "I need you to fix the login page and don't change the backend"),
+    ("grammar","hey alex cant you send me the report by friday",
+     "Hey alex can't you send me the report by friday"),
+    ("grammar","im thinking we should wait and ive told the team",
+     "I'm thinking we should wait and I've told the team"),
+    ("grammar","the app crashes when i open settings and i expected it to open normally",
+     "The app crashes when I open settings and I expected it to open normally"),
 ]
 
 var evalFailures = [String]()

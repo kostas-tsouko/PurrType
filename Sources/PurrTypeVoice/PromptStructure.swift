@@ -6,6 +6,7 @@ import Foundation
 struct FormatPlan {
     var drops: [String] = []   // phrases consumed from the input
     var adds: [String] = []    // phrases introduced in the output (headings)
+    var substitutions: [String:String] = [:]  // lowercased token → lowercased token (grammar polish)
 }
 
 // Semantic section detection over dictated sentences. Natural phrasing

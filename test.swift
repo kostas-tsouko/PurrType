@@ -79,7 +79,7 @@ for (input,expected) in formattingCases {
     let output = DictationFormat.render(input,mode:"smart")
     precondition(output == expected, "Unexpected formatting for \(input) → \(output)")
     precondition(DictationFormat.render(input,mode:"verbatim") == input)
-    precondition(DictationFormat.render(input,mode:"clean") == clean(input))
+    precondition(DictationFormat.render(input,mode:"clean") == GrammarPolish.apply(clean(input)).text)
 }
 print("Formatting and verbatim checks passed.")
 precondition(DictationFormat.render("Bullet point, no tracking. Bullet point, no accounts.",mode:"smart") == "- no tracking\n- no accounts")
@@ -134,7 +134,7 @@ for (input,expected) in sequenceCases {
     let output = DictationFormat.render(input,mode:"smart")
     precondition(output == expected, "Unexpected list for \(input) → \(output)")
     precondition(DictationFormat.render(input,mode:"verbatim") == input)
-    precondition(DictationFormat.render(input,mode:"clean") == clean(input))
+    precondition(DictationFormat.render(input,mode:"clean") == GrammarPolish.apply(clean(input)).text)
 }
 for input in ["If it fails then retry then stop.", "We met then went home.", "Back then it worked, then it broke.",
               "The thing that I want is blue, not yellow, not green.", "What I need is 2,400 euros, by Friday.",
@@ -234,3 +234,29 @@ for bundle in ["com.apple.notes","com.apple.mail","com.tinyspeck.slackft","com.o
     precondition(!PastePolicy.excluded(bundle), "false denylist hit \(bundle)")
 }
 print("Paste-everywhere policy checks passed.")
+
+// Grammar polish: unambiguous mechanical fixes only, in clean and smart
+// modes; verbatim and quoted/code payloads stay byte-identical.
+let grammarCases = [
+    ("i dont think we cant ship", "I don't think we can't ship"),
+    ("im ready and ive already started", "I'm ready and I've already started"),
+    ("tell me when i am done", "Tell me when I am done"),
+    ("first. second thing", "First. Second thing"),
+    ("hello , world .", "Hello, world."),
+    ("she said its fine and lets go", "She said its fine and lets go"),
+    ("say \"dont stop\" now", "Say \"dont stop\" now"),
+    ("we couldnt shouldnt wouldnt haven\'t", "We couldn't shouldn't wouldn't haven't")
+]
+for (input, expected) in grammarCases {
+    let output = DictationFormat.render(input, mode: "clean")
+    precondition(output == expected, "Grammar polish for \(input) → \(output)")
+    precondition(DictationFormat.render(input, mode: "verbatim") == input)
+}
+// End-to-end: recorded substitutions must pass content validation.
+let grammarFinal = FinalText.prepare(raw: "i dont know", mode: "clean", vocabulary: Vocabulary([]))
+precondition(grammarFinal.text == "I don't know" && !grammarFinal.usedRaw,
+             "Substitution rejected by validation: \(grammarFinal.text)")
+let quotedFinal = FinalText.prepare(raw: "say \"dont stop\" now", mode: "smart", vocabulary: Vocabulary([]))
+precondition(quotedFinal.text == "Say \"dont stop\" now" && !quotedFinal.usedRaw,
+             "Quoted payload changed: \(quotedFinal.text)")
+print("Grammar polish checks passed.")

@@ -74,6 +74,15 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
    allowing exactly those changes plus presentation cues;
    `LiteralText.preservesLiterals` re-checks URLs/code/identifiers.
    Anything else → raw transcript fallback with `usedRaw = true`.
+6. `GrammarPolish` (Clean.swift) runs last inside the literal mask, in
+   smart and clean modes: unambiguous contractions ("dont" → "don't"),
+   standalone "i" → "I", sentence-start capitalization (text start and
+   after `. `/`!`/`?`, never after newlines — section payloads keep their
+   dictated case), spacing before punctuation. Token-changing fixes are
+   recorded as `FormatPlan.substitutions` (lowercased token → token) which
+   `ContentCheck` honors positionally; capitalization is invisible to the
+   lowercased token comparison. Ambiguous forms ("its", "lets") and
+   repetitions are never touched; verbatim mode bypasses everything.
 6. `FormatOutcome` (formatted / noFormatApplicable / rejectedByValidation /
    rawFallback) is logged via `Diagnostics` — counts and outcomes only,
    never transcript content.
@@ -93,6 +102,9 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
 - Formatting is deterministic, local, and millisecond-fast. No network, no
   model calls, no transcript logging.
 - Ambiguous words are preserved as dictated, never "corrected" by guessing.
+- Grammar polish fixes only unambiguous mechanical slips; it never rewrites
+  word choice, verb agreement or word order (that would need a model and
+  risks changing intent). When in doubt, leave the word as dictated.
 - Delivery safety: verified paste requires a recognized writable field;
   the opt-in `pasteEverywhere` fallback delivers unverified — synthetic ⌘V
   when PostEvent is granted, otherwise the origin app's own Edit → Paste

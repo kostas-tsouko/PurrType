@@ -95,7 +95,7 @@ struct Setup: View {
                     Text("Verbatim").tag("verbatim")
                 }.labelsHidden().pickerStyle(.segmented).frame(width:260)
             }
-            Text("Smart structures prompts into sections and lists. Clean only tidies the text. Verbatim keeps every word.")
+            Text("Smart structures prompts and fixes small grammar slips. Clean tidies text and grammar. Verbatim keeps every word exactly as spoken.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
                 Label("Microphone",systemImage:"mic.fill")

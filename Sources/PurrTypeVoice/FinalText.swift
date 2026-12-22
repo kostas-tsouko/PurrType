@@ -162,6 +162,11 @@ enum ContentCheck {
             if i < expected.count && j < actual.count && expected[i] == actual[j] {
                 stack.append((i+1,j+1))
             }
+            // Recorded single-token substitutions (grammar polish contractions).
+            if i < expected.count && j < actual.count,
+               let replacement = plan.substitutions[expected[i]], replacement == actual[j] {
+                stack.append((i+1,j+1))
+            }
             if i < expected.count {
                 if i == 0 && startDrops.contains(expected[i]) { stack.append((i+1,j)) }
                 if i == 0 && expected.count >= 2 && expected[0] == "you" && expected[1] == "know" {
