@@ -17,7 +17,7 @@ if [[ -e "$app" || -L "$app" ]]; then check_app; fi
 # Detect edits even before a commit, and re-open unchanged installs without recompiling.
 fingerprint() {
     {
-        shasum -a 256 Info.plist PurrType.icns Package.swift Sources/PurrTypeVoice/*.swift test.swift test.sh run.sh
+        shasum -a 256 Info.plist PurrType.icns Package.swift Sources/PurrTypeVoice/*.swift test.swift Tests/*.swift test.sh run.sh
         if [[ -f Package.resolved ]]; then shasum -a 256 Package.resolved; fi
         printf '%s\n' "$PURRTYPE_SIGN_IDENTITY"
     } | shasum -a 256 | cut -d' ' -f1

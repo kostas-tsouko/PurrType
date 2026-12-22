@@ -2,9 +2,17 @@ import Foundation
 import MLXAudioCore
 import MLXAudioSTT
 
-struct Transcription: Sendable {
-    let text: String
-    let tailSeconds: Double
+extension VoxtralRealtimeStreamSession: StreamReader {
+    var ended: Bool { isFinished }
+    var tokenCount: Int { tokens.count }
+    var transcript: String { text }
+    func ingest(_ audio:[Float]) { _ = step(audio) }
+    func finalize() { _ = finish() }
+}
+
+struct RecognitionFailure: Error {
+    let partial: String
+    let reason: String
 }
 
 // Only this actor touches the model. The microphone and AppKit stay responsive during decode.
@@ -32,37 +40,24 @@ actor Speech {
         guard let model else { throw CaptureFailure.model }
         try Task.checkCancellation()
         let resampler = try Mono16k(rate: rate)
-        let session = model.makeStreamSession(transcriptionDelayMs: delay)
-        var packets = Packets(milliseconds: 240)
-        var batching = false
+        let decoder = DictationStream {
+            model.makeStreamSession(maxTokens:DictationStream.maxTokens,transcriptionDelayMs:delay)
+        }
         var frames = 0
-        var activity = Activity()
-        for try await data in stream {
-            try Task.checkCancellation()
-            if batchTail && !batching && captureEnd.isSet {
-                batching = true
-                packets.finishInBatches()
-            }
-            let audio = try resampler.process(data)
-            frames += audio.count
-            activity.add(audio)
-            try packets.append(audio) { chunk in
+        do {
+            for try await data in stream {
                 try Task.checkCancellation()
-                session.step(chunk)
+                frames += data.count
+                try decoder.append(resampler.process(data), batching:batchTail && captureEnd.isSet)
             }
+            try Task.checkCancellation()
+            guard captureEnd.frameCount == frames else { throw StreamFault.frameMismatch }
+            let expected = Int((Double(frames) * 16000 / rate).rounded())
+            return try decoder.finish(flushed:resampler.process(nil),expectedFrames:expected)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw RecognitionFailure(partial:decoder.partial,reason:error.localizedDescription)
         }
-        try Task.checkCancellation()
-        guard frames >= 4000, activity.detected else {
-            return Transcription(text: "", tailSeconds: 0)
-        }
-        let tailStart = ProcessInfo.processInfo.systemUptime
-        let flushed = try resampler.process(nil)
-        var tail = packets.drain()
-        tail.append(contentsOf:flushed)
-        if !tail.isEmpty { session.step(tail) }
-        try Task.checkCancellation()
-        session.finish()
-        return Transcription(text: session.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                             tailSeconds: ProcessInfo.processInfo.systemUptime - tailStart)
     }
 }

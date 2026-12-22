@@ -26,7 +26,7 @@ final class Bubble: NSView {
         let line = NSAttributedString(string:text,attributes:[.font:NSFont.systemFont(ofSize:16,weight:.medium),
             .foregroundColor:NSColor.white,.paragraphStyle:style])
         words = line
-        let h = ceil(line.boundingRect(with:NSSize(width:372,height:10000),
+        let h = ceil(line.boundingRect(with:NSSize(width:372,height:CGFloat.greatestFiniteMagnitude),
             options:[.usesLineFragmentOrigin,.usesFontLeading]).height)+4
         extent = h
         super.init(frame:NSMakeRect(0,0,412,67+min(196,max(25,h))))

@@ -173,7 +173,7 @@ struct Setup: View {
             if !prefs.feedback.isEmpty { Text(prefs.feedback).font(.caption).foregroundStyle(.secondary) }
             Divider()
             HStack {
-                Text(prefs.last.isEmpty ? "60 s per take   •   Press Esc to discard" : prefs.last)
+                Text(prefs.last.isEmpty ? "4 min per take   •   Press Esc to discard" : prefs.last)
                     .lineLimit(2).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
                 Button("Mic test • 5 sec") { prefs.test?() }.disabled(!prefs.modelReady || !prefs.microphone)

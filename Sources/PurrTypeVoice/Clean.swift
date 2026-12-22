@@ -8,13 +8,15 @@ func clean(_ input: String) -> String {
     var result = source.replacingOccurrences(of: paired, with: "", options: .regularExpression)
     result = result.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
     if result == source { return source }
-    result = result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    result = result.replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)
         .trimmingCharacters(in: .whitespacesAndNewlines)
     return result.prefix(1).uppercased() + String(result.dropFirst())
 }
 
 enum DictationFormat {
-    private static func capital(_ s:String) -> String {
+    static func capital(_ s:String) -> String {
+        let word = s.prefix(while:{ !$0.isWhitespace }).trimmingCharacters(in:CharacterSet(charactersIn:".,!?;:"))
+        if word.contains(where:{ "_./@=-()".contains($0) }) || word.first?.isNumber == true { return s }
         if s.prefix(while:{ !$0.isWhitespace }).dropFirst().contains(where:{ $0.isUppercase }) { return s }
         return s.prefix(1).uppercased() + String(s.dropFirst())
     }
@@ -22,6 +24,12 @@ enum DictationFormat {
     // A spoken list can introduce its subject inside or before the first item.
     // Split only explicit lead-ins, and only when multiple list entries are present.
     private static func preface(_ text:String) -> (String,String)? {
+        let lead = #"(?i)^(?:i need you to list|the following items are|here are the things|let['’]s say (?:that )?we have|we need to do the following|my requirements are)\b[\s,:.]+"#
+        if let range = text.range(of:lead,options:.regularExpression) {
+            let heading = String(text[range]).trimmingCharacters(in:CharacterSet(charactersIn:" \t\n,:."))
+            let rest = String(text[range.upperBound...])
+            if !rest.isEmpty { return (capital(heading)+":",rest) }
+        }
         let pattern = #"(?i)^(?:(?:the\s+(?:things?|items?|colors?|colours?|changes?|features?|requirements?|tasks?|steps?)\s+(?:that\s+)?(?:i|we)\s+(?:want|need|would like)|what\s+(?:i|we)\s+(?:want|need|would like))\s+(?:is|are)\b)[\s,:-]+"#
         guard let range = text.range(of:pattern,options:.regularExpression) else { return nil }
         let heading = String(text[range]).trimmingCharacters(in:CharacterSet(charactersIn:" \t\n,:-"))
@@ -47,7 +55,7 @@ enum DictationFormat {
     }
 
     // Only infer a comma list after an explicit lead-in. Leave thousands separators intact.
-    private static func commaList(_ body:String) -> String? {
+    static func commaList(_ body:String) -> String? {
         guard !unsafeSequence(body), !body.contains("\n") else { return nil }
         var rest = body.replacingOccurrences(of:#"(?i)^first(?:ly)?[,\s]+"#,with:"",options:.regularExpression)
         if rest.hasSuffix(".") { rest.removeLast() }
@@ -88,7 +96,7 @@ enum DictationFormat {
         return text
     }
 
-    private static func listCore(_ text:String, implicit:Bool = false) -> String? {
+    static func listCore(_ text:String, implicit:Bool = false) -> String? {
         let bullet = text.lowercased().hasPrefix("bullet point")
         let intro = bullet ? #"(?i)^bullet point[,:.\s]+"# : #"(?i)^first(?:ly)?\b[,:.\s]+"#
         guard let start = text.range(of:intro,options:.regularExpression) else { return nil }
@@ -133,13 +141,13 @@ enum DictationFormat {
     // Section names are spoken explicitly. Keep the payload exactly as dictated,
     // including negations, code and URLs. A single ordinary label stays prose.
     private static let sectionRegex = try! NSRegularExpression(
-        pattern:#"(?i)(?:^|[.!?;]\s+)(?:new section[,:]?\s+)?(role|goal|task|context|background|input|instructions|requirements|constraints|output format|expected output|steps|examples?|audience|tone|avoid|acceptance criteria|current behavior|expected behavior|reproduction steps|test cases|non-goals|questions|deliverables|checklist)(?:\s+colon[,:]?|:|,|\.)\s+"#)
+        pattern:#"(?i)(?:^|[.!?;]\s+)(?:new section[,:]?\s+)?(role|goal|task|context|background|input|instructions|requirements|constraints|output format|expected output|steps|examples?|audience|tone|avoid|acceptance criteria|pros|cons|objectives?|bug report|technical requirements|actual behavior|current behavior|expected behavior|reproduction steps|test cases|non-goals|questions|deliverables|checklist)(?:\s+colon[,:]?|:|,|\.)\s+"#)
     private static func layout(_ text:String) -> String {
         text.replacingOccurrences(of:#"(?i)([.!?])\s+new paragraph[,. :]\s*"#,with:"$1\n\n",options:.regularExpression)
             .replacingOccurrences(of:#"(?i)([.!?])\s+new line[,. :]\s*"#,with:"$1\n",options:.regularExpression)
     }
 
-    private static func body(_ text:String, checklist:Bool = false) -> String {
+    static func body(_ text:String, checklist:Bool = false) -> String {
         let safe = !text.contains("://") && !text.contains("\u{60}") && !text.contains("\"") && !text.contains("“")
         guard safe else { return text }
         let formatted = layout(text).components(separatedBy:"\n").map { line -> String in
@@ -172,15 +180,34 @@ enum DictationFormat {
 
     static func render(_ input:String, mode:String) -> String {
         if mode == "verbatim" { return input.trimmingCharacters(in:.whitespacesAndNewlines) }
+        return LiteralText.transform(input,commands:mode == "smart") { renderPlain($0,mode:mode) }
+    }
+
+    private static func renderPlain(_ input:String, mode:String) -> String {
+        if mode == "verbatim" { return input.trimmingCharacters(in:.whitespacesAndNewlines) }
         let base = clean(input)
-        guard mode == "smart", !base.contains("\n") else { return base }
+        guard mode == "smart" else { return base }
+        if base.contains("\n") {
+            let rows = base.components(separatedBy:"\n")
+            if rows.count >= 2, rows[0].hasPrefix("1. "),
+               let (intro,first) = preface(String(rows[0].dropFirst(3))),
+               rows.enumerated().allSatisfy({ $0.element.hasPrefix("\($0.offset+1). ") }) {
+                return intro + "\n\n1. " + capital(first) + "\n" + rows.dropFirst().joined(separator:"\n")
+            }
+            return base
+        }
         if base.contains("://") || base.contains("\u{60}") || base.contains("\"") || base.contains("“") {
             return sections(base) ?? base
         }
         var s = base.replacingOccurrences(of:#"(?i)^(?:okay|ok|so|well|basically|you know),\s+(?=(?:first|please|can you|could you|i need|we need|bullet point|goal)\b)"#,with:"",options:.regularExpression)
-        s = s.replacingOccurrences(of:#"(?i)\b(I|we|the|please)(?:,\s+|\s+)\1\b"#,with:"$1",options:.regularExpression)
         if s != base { s = capital(s) }
+        if let explicit = SpokenLayout.render(s) { return explicit }
         if let formatted = sections(s) { return formatted }
+        if let semantic = PromptStructure.render(s) { return semantic }
+        if preface(s) != nil {
+            let formatted = list(s)
+            if formatted != s { return formatted }
+        }
         // Preserve the request's introductory sentence when it enumerates tasks afterwards.
         if let split = s.range(of:#"(?i)(?:[.!?:]|\blist,)\s+(?=first(?:ly)?\b|bullet point\b)"#,options:.regularExpression) {
             let tail = String(s[split.upperBound...])

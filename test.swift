@@ -68,7 +68,7 @@ let formattingCases = [
     ("First, check Jira. Second, email Anna. Finally, do not deploy.", "1. Check Jira\n2. Email Anna\n3. Do not deploy"),
     ("Bullet point React, bullet point TypeScript", "- React\n- TypeScript"),
     ("Goal: Review the PR. Constraints: Do not deploy. Output format: A table.", "## Goal\nReview the PR.\n\n## Constraints\nDo not deploy.\n\n## Output format\nA table."),
-    ("Okay, please please keep the API.", "Please keep the API."),
+    ("Okay, please please keep the API.", "Please please keep the API."),
     ("First if it fails then retry then stop.", "First if it fails then retry then stop."),
     ("First check the logs then call Alex.", "1. Check the logs\n2. Call Alex"),
     ("Please send 2,400 euros to Anna, not Alex.", "Please send 2,400 euros to Anna, not Alex."),

@@ -31,7 +31,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var animationTimer: Timer?
     private var permissionTimer: Timer?
     private var pasteTestJob: Task<Void,Never>?
-    private var current: UUID?
+    private var flow = SessionFlow()
+    private var current: UUID? { flow.id }
     private var destination: Destination?
     private var screen: NSScreen?
     private var stopped: Double?
@@ -40,7 +41,9 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var down = false
     private var hold = false
     private var pending = ""
-    // Only keep an unconfirmed paste briefly so the user can recover it.
+    // Separate, ephemeral snapshots. No transcript is persisted.
+    private var rawRecovery = ""
+    private var interrupted = false
     private var recovery = ""
     private var recoveryTimer: Task<Void,Never>?
     private var originPID: pid_t?
@@ -205,6 +208,9 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             item(prefs.modelReady ? "Start dictation" : prefs.loading ? "Preparing Voxtral…" : "Retry loading",#selector(startMenu),!prefs.loading)
         }
+        if current == nil && !rawRecovery.isEmpty {
+            item("Copy original transcript",#selector(copyOriginal))
+        }
         if current == nil && pending.isEmpty && !recovery.isEmpty {
             item("Show last dictation",#selector(showRecovery))
         }
@@ -318,7 +324,9 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do { input = try Microphone() }
         catch { prefs.feedback = error.localizedDescription; settings(); return }
         let id = UUID()
-        current = id
+        guard flow.begin(id) else { input.stop(); return }
+        interrupted = false
+        Diagnostics.event("recording","rate=\(input.rate) tapFrames=1024 bufferLimit=\(Microphone.bufferLimit)")
         prefs.learning = learn
         if learn {
             prefs.heard = ""
@@ -361,9 +369,21 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await complete(output)
             } catch {
                 guard current == id else { return }
+                let failure = error as? RecognitionFailure
+                let wasLearning = prefs.learning
+                let partial = wasLearning ? "" : (failure?.partial ?? "")
                 discard()
-                prefs.feedback = error.localizedDescription
-                flash("Audio interrupted")
+                Diagnostics.event("failed","partialCharacters=\(partial.count)")
+                prefs.feedback = failure?.reason ?? error.localizedDescription
+                prefs.last = "Transcription failed · " + prefs.feedback
+                if partial.isEmpty {
+                    if wasLearning { prefs.wordHint = "Could not recognize keyword. Try again." }
+                    flash("Check dictation")
+                } else {
+                    rawRecovery = partial
+                    retainResult(partial)
+                    showBubble(partial,reason:"Incomplete · retry")
+                }
             }
         }
         hint = manual ? "Mic test" : defaults.bool(forKey:"review") ? "Copy mode" :
@@ -401,21 +421,18 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let reading = input.reading
             if reading.count != lastFrames { lastFrames = reading.count; lastInput = now }
             if !input.running || now-lastInput > 2 {
-                discard()
-                flash("Check microphone")
+                interrupted = true
+                finish()
                 return
             }
             island.levels.removeFirst()
             island.levels.append(reading.level)
-            if now-island.start >= 60 { limited = true; finish() }
-        } else if let end = stopped, now-end > 30 {
-            discard()
-            flash("Time limit")
+            if now-island.start >= Double(DictationStream.maxSeconds) { limited = true; finish() }
         }
         island.needsDisplay = true
     }
     @objc private func finish() {
-        guard let input = mic else { return }
+        guard let input = mic, let id = current, flow.advance(id,to:.draining) else { return }
         stopped = now
         if prefs.learning {
             prefs.wordProcessing = true
@@ -424,6 +441,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hold = false
         mic = nil
         input.stop()
+        Diagnostics.event("draining","duration=\(now-island.start) frames=\(input.reading.count) interrupted=\(interrupted)")
         bar.button?.title = ""
         island.thinking = true
     }
@@ -435,7 +453,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             prefs.wordProcessing = false
             prefs.wordHint = ""
         }
-        current = nil
+        Diagnostics.event("idle","previous=\(flow.phase.rawValue)")
+        flow.reset()
         destination = nil
         originPID = nil
         job = nil
@@ -453,27 +472,46 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clearRecovery()
     }
     private func complete(_ output:Transcription) async {
-        guard let id = current, let end = stopped else { discard(); return }
+        guard let id = current, let end = stopped, !Task.isCancelled,
+              flow.advance(id,to:.transcribed) else { return }
+        Diagnostics.event("transcribed","secondsAfterStop=\(now-end) totalSeconds=\(now-island.start) samples=\(output.frames) bytes=\(output.frames*4) tokens=\(output.tokens) status=\(output.status) rawCharacters=\(output.text.count)")
         if prefs.learning {
-            let heard = VoiceWord.phrase(output.text)
+            let heard = (interrupted || output.requiresReview) ? "" : VoiceWord.phrase(output.text)
             endSession()
             resetUI()
             prefs.heard = heard
-            prefs.wordHint = heard.isEmpty ? "No speech detected. Try again." : "Check what Voxtral heard before saving."
+            prefs.wordHint = heard.isEmpty ? "No complete transcription. Try again." : "Check what Voxtral heard before saving."
             return
         }
         let recognized = now
+        rawRecovery = output.text
         let mode = defaults.string(forKey:"formatMode") ?? "smart"
-        let text = prefs.vocabulary.apply(DictationFormat.render(output.text,mode:mode),mode:mode)
-        guard !text.isEmpty else { endSession(); flash("No speech"); return }
+        guard !output.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
+            endSession()
+            prefs.last = interrupted ? "Microphone interrupted" : "No speech detected"
+            flash(interrupted ? "Check microphone" : "No speech")
+            return
+        }
+        let result = FinalText.prepare(raw:output.text,mode:mode,vocabulary:prefs.vocabulary)
+        let text = result.text
+        guard flow.advance(id,to:.formatted), !Task.isCancelled else { return }
+        Diagnostics.event("formatted","characters=\(text.count) fallback=\(result.usedRaw)")
+        recovery = text
         let formatted = now
         Destination.dispatchedAt = nil
         let outcome: Delivery
-        if limited { outcome = .bubble("60 s limit") }
+        if interrupted { outcome = .bubble("Mic interrupted") }
+        else if limited { outcome = .bubble("4 min limit") }
+        else if output.status == .incomplete { outcome = .bubble("Incomplete · retry") }
+        else if output.status == .replayed { outcome = .bubble("Recovered · review") }
+        else if result.usedRaw { outcome = .bubble("Original · review") }
         else if !focusLost, let target = destination, !defaults.bool(forKey:"review") {
+            guard flow.advance(id,to:.delivering) else { return }
+            Diagnostics.event("delivering","characters=\(text.count)")
             outcome = await target.deliver(text)
         } else { outcome = .bubble(hint) }
         guard current == id, !Task.isCancelled else { return }
+        retainResult(text)
         let route = pasteDetails(destination)
         endSession()
         let elapsed = now-end
@@ -498,11 +536,6 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .sent:
             prefs.last = String(format:"Unverified • %.2f s",elapsed) + route
             flash("Sent to field")
-            recovery = text
-            recoveryTimer = Task { [weak self] in
-                do { try await Task.sleep(nanoseconds:60_000_000_000) } catch { return }
-                self?.clearRecovery()
-            }
         case .bubble(let reason):
             prefs.last = reason + String(format:" • %.2f s",elapsed) + route
             showBubble(text,reason:reason)
@@ -577,16 +610,29 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func retainResult(_ text:String) {
+        recovery = text
+        recoveryTimer?.cancel()
+        recoveryTimer = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds:60_000_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.clearRecovery()
+        }
+    }
+    @objc private func copyOriginal() {
+        guard current == nil, !rawRecovery.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        if NSPasteboard.general.setString(rawRecovery,forType:.string) { flash("Original copied") }
+    }
     private func clearRecovery() {
+        rawRecovery = ""
         recoveryTimer?.cancel()
         recoveryTimer = nil
         recovery = ""
     }
     @objc private func showRecovery() {
         guard current == nil, !recovery.isEmpty else { return }
-        let text = recovery
-        clearRecovery()
-        showBubble(text,reason:"Check your field first")
+        showBubble(recovery,reason:"Last dictation")
     }
     private func showBubble(_ text:String,reason:String) {
         resetUI()

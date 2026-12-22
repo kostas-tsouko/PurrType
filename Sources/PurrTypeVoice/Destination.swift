@@ -278,7 +278,6 @@ struct Destination {
                 _ = AXValueGetValue(raw as! AXValue,.cfRange,&range)
             }
             if PastePolicy.advanced(from:caret,to:range.location) || PastePolicy.advanced(from:count,to:length) {
-
                 return PastePolicy.dispatched(native:native,observed:true)
             }
         }
@@ -342,7 +341,7 @@ struct Destination {
         let preferMenu = desktopChat && chatRoute != "keys"
         let command = (!canPost || preferMenu || containerOnly) ? pasteItem() : nil
         if containerOnly && command == nil { return .bubble("No enabled Paste") }
-        guard !Task.isCancelled, unchanged(), backup.ownsClipboard, !IsSecureEventInputEnabled(),
+        guard !Task.isCancelled, unchanged(), backup.ready(text), !IsSecureEventInputEnabled(),
               CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty else { return changed }
 
         if let command {
@@ -353,7 +352,7 @@ struct Destination {
             switch result {
             case .actionUnsupported, .notImplemented, .illegalArgument, .invalidUIElement:
                 // Fall through only on a definitive rejection. Never double-send.
-                guard !Task.isCancelled, unchanged(), backup.ownsClipboard, !IsSecureEventInputEnabled(),
+                guard !Task.isCancelled, unchanged(), backup.ready(text), !IsSecureEventInputEnabled(),
                       CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty else { return changed }
             default:
                 if result != .success { Self.route += " (AX \(result.rawValue))" }
@@ -402,11 +401,22 @@ private final class ClipboardBackup {
             items.append(copy)
         }
     }
+    func ready(_ text:String) -> Bool {
+        guard ownsClipboard else { return false }
+        let currentText = board.string(forType:.string)
+        return ClipboardGuard.ready(text,readBack:currentText,staged:staged,current:board.changeCount)
+    }
     func stage(_ text:String) -> Bool {
         guard board.changeCount == original else { return false }
         staged = board.clearContents()
         guard board.setString(text,forType:.string) else { restore(); return false }
-        staged = board.changeCount
+        // A successful set may change the pasteboard generation. Claim only
+        // a generation that still contains the exact finalized transcript.
+        let written = board.changeCount
+        guard ClipboardGuard.ready(text,readBack:board.string(forType:.string),staged:written,current:board.changeCount) else {
+            return false
+        }
+        staged = written
         return true
     }
     func restore() {

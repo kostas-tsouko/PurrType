@@ -23,6 +23,7 @@ private final class TapSink: @unchecked Sendable {
     private let lock = NSLock()
     private var level = 0.0
     private var frames = 0
+    private var closed = false
 
     init(_ output: AudioFeed.Continuation, rate: Double) {
         self.output = output
@@ -35,7 +36,19 @@ private final class TapSink: @unchecked Sendable {
         return (level, frames)
     }
 
+    // Finish cannot overtake the final tap between counting and yielding it.
+    func seal(_ end:CaptureEnd) {
+        lock.lock()
+        defer { lock.unlock() }
+        closed = true
+        end.seal(frames:frames)
+        output.finish()
+    }
+
     func receive(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { return }
         guard buffer.format.sampleRate == rate, let channel = buffer.floatChannelData?[0] else {
             output.finish(throwing: CaptureFailure.interrupted)
             return
@@ -46,10 +59,8 @@ private final class TapSink: @unchecked Sendable {
         var power: Float = 0
         for sample in samples { power += sample * sample }
         let db = 10.0 * log10(max(1e-12, Double(power) / Double(count)))
-        lock.lock()
         level = min(1.0, max(0.0, (db + 55.0) / 48.0))
         frames += count
-        lock.unlock()
         if case .dropped = output.yield(samples) {
             output.finish(throwing: CaptureFailure.tooSlow)
         }
@@ -61,6 +72,9 @@ final class Microphone {
     private let engine = AVAudioEngine()
     private let sink: TapSink
     private var installed = false
+    // 16,384 nominal 1,024-frame packets cover four minutes at common
+    // microphone rates. Overflow still reports an error, never a partial success.
+    static let bufferLimit = 16_384
     let captureEnd = CaptureEnd()
     let stream: AudioFeed
     let rate: Double
@@ -68,7 +82,7 @@ final class Microphone {
     var running: Bool { engine.isRunning }
 
     init() throws {
-        let pair = AudioFeed.makeStream(bufferingPolicy: .bufferingOldest(2048))
+        let pair = AudioFeed.makeStream(bufferingPolicy: .bufferingOldest(Self.bufferLimit))
         stream = pair.stream
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -98,7 +112,7 @@ final class Microphone {
         captureEnd.mark()
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
-        sink.output.finish()
+        sink.seal(captureEnd)
     }
 
     deinit { stop() }
@@ -157,7 +171,11 @@ final class Mono16k {
             if let error { throw error }
             guard state != .error, let samples = output.floatChannelData?[0] else { throw CaptureFailure.format }
             result.append(contentsOf: UnsafeBufferPointer(start: samples, count: Int(output.frameLength)))
-            if state == .endOfStream || state == .inputRanDry || output.frameLength == 0 { return result }
+            if state == .endOfStream {
+                guard packet == nil else { throw CaptureFailure.format }
+                return result
+            }
+            if packet != nil && sent && (state == .inputRanDry || output.frameLength == 0) { return result }
         }
         throw CaptureFailure.format
     }

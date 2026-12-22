@@ -55,7 +55,7 @@ For later updates use git push. Once the remote is connected, use an editor agen
 
 **Hidden-field limitation.** When macOS does not expose a focused control, the app can verify the window and menu but cannot prove where text will land inside that window. Use the option only with an active blank composer. A selection may be replaced. Avoid sensitive fields, terminals, embedded tools and changing focus via the keyboard. Switch the option off to require a recognized editor. Switching apps, spaces or clicking during dictation can cancel delivery.
 
-The regular shortcut is Control–Option–Space. Hold to speak, or enable toggle mode. Escape discards the recording. The 60-second limit forces manual review. With no supported destination click the fallback bubble to copy, or × to dismiss. After an unconfirmed request, Show last dictation in the cat menu recovers it for up to 60 seconds or until another take starts. Check the field first.
+The regular shortcut is Control–Option–Space. Hold to speak, or enable toggle mode. Escape discards the recording. The four-minute limit stops recording and forces manual review. Silence alone never stops capture. Processing continues until it completes or you cancel with Escape. With no supported destination click the fallback bubble to copy, or × to dismiss. Show last dictation and Copy original transcript in the cat menu recover the most recent formatted result and the original model output for up to 60 seconds or until another take starts. Check the field before pasting again.
 
 If Accessibility shows a stale grant after rebuilding, use Show app and authorize the installed copy in System Settings → Privacy & Security → Accessibility. Quit and reopen. Only if still necessary, bash repair-access.sh resets the current user's Accessibility grant for local.purrtype.mac and requires explicit reauthorization.
 
@@ -80,6 +80,33 @@ Other section labels include Input, Instructions, Context, Requirements, Accepta
 In Settings expand Voice keywords. Enter the exact written form, such as PurrType. Click Record, say the phrase as usual and stop within five seconds. Check or edit the transcript, for example “purr type”, and save. Repeat with other common recognition variants if needed. You can also type the heard phrase without recording. Edit and delete entries here.
 
 Only the text pair is stored locally in user defaults. This is editable recognition correction, not acoustic training. Longer phrases match first, case-insensitively at word boundaries, in Smart and Clean. No audio sample is saved. Avoid private information and passwords in keywords.
+
+## Dictation reliability
+
+The pinned MLX Audio Swift streaming session ignores further samples after its decoder reaches EOS or the token limit. PurrType now checks that state while feeding audio. It retains the resampled audio in memory, verifies the captured frame count against the drained stream, flushes the converter and checks for early termination or a suspiciously short token stream. One retry uses shorter segments, chosen near quiet audio where possible. Retried text is always reviewed manually. A failed or suspicious result is never automatically pasted. Segmentation can affect words near segment boundaries. Audio is not saved to disk. A silent recognition failure, driver interruption or queue overflow is surfaced rather than reported as success.
+
+The old 60-second recording cap and 30-second post-stop timeout were possible cutoff paths. Neither proves what happened in a particular previous recording. There is still a four-minute per-take cap to bound memory. Escape cancels the current take, including an ongoing retry between inference calls.
+
+Smart formatting recognizes paired spoken layout commands (open/close quote, bold/end bold, code block/end code block), numbered lists with an end-list command, explicit nested sub-bullets, introductory phrases, and clear semantic labels such as the first issue or the goal is. Unknown clauses stay as dictated. The formatter uses local deterministic rules and checks ordered content and protected literals before delivery. This is a conservative heuristic, not a guarantee of semantic equivalence or transcription accuracy. On a failed check it offers the complete available raw transcript for review.
+
+### Mac regression check
+
+1. Quit PurrType and run bash test.sh and bash run.sh --rebuild from the checkout.
+2. In Notes and in Verbatim mode, speak for 30, 60 and 120 seconds. Include a natural pause of five to ten seconds, multiple sentences, a short list and a distinctive final phrase. Verify recording stays active, then verify the last phrase is present.
+3. Repeat with Smart and with a saved voice keyword. Test “I need you to list cut, then doy, then sun” and a spoken bug report with two numbered issues and two constraints. Use Copy original transcript to check the source.
+4. Test a new take immediately after cancelling the previous one, and test a long recording with manual copy. The old take must not paste. Use Test auto-paste in Notes and the ChatGPT editor with the currently configured compatibility mode.
+5. For a replay or incomplete result, review the bubble and retry if needed. No automatic paste should occur.
+6. To collect timing and frame diagnostics, quit the app, enable the user default and reopen it. The logs contain phase names, duration, frame/token/character counts and status, without transcript text.
+
+       defaults write local.purrtype.mac developmentDiagnostics -bool YES
+       open ~/Applications/PurrType.app
+       log stream --style compact --predicate 'process == "PurrTypeVoice" AND eventMessage CONTAINS "PurrType"'
+
+   Disable diagnostics and restart the app when finished.
+
+       defaults delete local.purrtype.mac developmentDiagnostics
+
+The portable test script covers the production packetizer and session flow using deterministic audio and model substitutes. It does not evaluate Voxtral accuracy or simulate the actual macOS clipboard and driver. Core Audio conversion tests also run on macOS. A native signed build and real microphone tests are required before release.
 
 ## M1 speed test
 

@@ -50,7 +50,14 @@ struct Activity {
 final class CaptureEnd: @unchecked Sendable {
     private let lock = NSLock()
     private var ended = false
+    private var total: Int?
     func mark() { lock.lock(); ended = true; lock.unlock() }
+    func seal(frames:Int) { lock.lock(); total = frames; lock.unlock() }
+    var frameCount: Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        return total
+    }
     var isSet: Bool {
         lock.lock()
         defer { lock.unlock() }
