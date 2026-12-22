@@ -61,6 +61,7 @@ final class Microphone {
     private let engine = AVAudioEngine()
     private let sink: TapSink
     private var installed = false
+    let captureEnd = CaptureEnd()
     let stream: AudioFeed
     let rate: Double
     var reading: (level: Double, count: Int) { sink.reading }
@@ -94,6 +95,7 @@ final class Microphone {
     func stop() {
         guard installed else { return }
         installed = false
+        captureEnd.mark()
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         sink.output.finish()

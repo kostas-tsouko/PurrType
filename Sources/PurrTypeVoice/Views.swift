@@ -15,6 +15,7 @@ final class Preferences: ObservableObject {
     var pasteTest: (() -> Void)?
     @Published var shortcutOK = true
     @Published var last = ""
+    @Published var timing = ""
     @Published var heard = ""
     @Published var wordHint = ""
     @Published var learning = false
@@ -46,6 +47,7 @@ final class Preferences: ObservableObject {
 struct Setup: View {
     @ObservedObject var prefs: Preferences
     @AppStorage("toggle") var toggle = false
+    @AppStorage("legacyBatches") var legacyBatches = false
     @AppStorage("balanced") var balanced = false
     @AppStorage("chatRoute") var chatRoute = "menu"
     @AppStorage("chatContainer") var chatContainer = false
@@ -130,6 +132,11 @@ struct Setup: View {
                     Text("Fast").tag(false)
                     Text("Balanced").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width:190)
+            }
+            Toggle("Batch queued audio after Stop",isOn:Binding(get:{ !legacyBatches },set:{ legacyBatches = !$0 }))
+            if !prefs.timing.isEmpty {
+                Text(prefs.timing).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
             }
             HStack {
                 Text("Text")

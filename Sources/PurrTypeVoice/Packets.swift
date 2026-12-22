@@ -1,7 +1,12 @@
+import Foundation
+
 // Feed aligned units to Voxtral. Keep any fractional chunk until the next tap or Stop.
 struct Packets {
     private var pending: [Float] = []
-    private let size: Int
+    private var size: Int
+    // Once capture ends there is no benefit in waiting on every live-sized
+    // batch separately. Only combine queued samples. Never pad or drop them.
+    mutating func finishInBatches() { size = 960 * 16 }
     init(milliseconds: Int) {
         precondition(milliseconds > 0 && milliseconds % 80 == 0)
         size = milliseconds * 16
@@ -38,5 +43,17 @@ struct Activity {
                 power = 0
             }
         }
+    }
+}
+
+// A single monotonic signal per recording. Audio remains in its existing stream.
+final class CaptureEnd: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ended = false
+    func mark() { lock.lock(); ended = true; lock.unlock() }
+    var isSet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return ended
     }
 }

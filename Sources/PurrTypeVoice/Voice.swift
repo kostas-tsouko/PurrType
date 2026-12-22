@@ -351,10 +351,12 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let timer { RunLoop.main.add(timer,forMode:.common) }
         let delay = defaults.bool(forKey:"balanced") ? 480 : 240
         let stream = input.stream
+        let captureEnd = input.captureEnd
+        let batchTail = !defaults.bool(forKey:"legacyBatches")
         let rate = input.rate
         job = Task(priority:.userInitiated) {
             do {
-                let output = try await speech.dictate(stream,rate:rate,delay:delay)
+                let output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
                 guard current == id else { return }
                 await complete(output)
             } catch {
@@ -460,10 +462,12 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             prefs.wordHint = heard.isEmpty ? "No speech detected. Try again." : "Check what Voxtral heard before saving."
             return
         }
+        let recognized = now
         let mode = defaults.string(forKey:"formatMode") ?? "smart"
         let text = prefs.vocabulary.apply(DictationFormat.render(output.text,mode:mode),mode:mode)
         guard !text.isEmpty else { endSession(); flash("No speech"); return }
-        refresh()
+        let formatted = now
+        Destination.dispatchedAt = nil
         let outcome: Delivery
         if limited { outcome = .bubble("60 s limit") }
         else if !focusLost, let target = destination, !defaults.bool(forKey:"review") {
@@ -473,6 +477,17 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let route = pasteDetails(destination)
         endSession()
         let elapsed = now-end
+        let request = Destination.dispatchedAt
+        let timing = String(format:"Speech %.2f s (final pass %.2f s) · Format %.0f ms",
+                            recognized-end, output.tailSeconds, (formatted-recognized)*1000)
+        switch outcome {
+        case .bubble: prefs.timing = timing
+        default:
+            if let request {
+                prefs.timing = timing + String(format:"\nPaste setup %.0f ms · Stop to request %.2f s · Verification %.0f ms",
+                    (request-formatted)*1000, request-end, (now-request)*1000)
+            } else { prefs.timing = timing }
+        }
         switch outcome {
         case .typed, .pasted:
             let verb: String

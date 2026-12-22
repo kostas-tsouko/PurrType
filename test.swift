@@ -203,3 +203,18 @@ precondition(vocab.apply("Purr type",mode:"verbatim") == "Purr type")
 precondition(vocab.apply("https://purr.app purr@site.com",mode:"smart") == "https://purr.app purr@site.com")
 precondition(vocab.apply("I use " + "\u{60}purr\u{60}",mode:"smart") == "I use " + "\u{60}purr\u{60}")
 print("Voice keyword, case, boundary, URL and verbatim checks passed.")
+let stopSignal = CaptureEnd()
+precondition(!stopSignal.isSet)
+stopSignal.mark()
+precondition(stopSignal.isSet)
+for stop in [0,1,3839,3840,3850,9999,32000,64000] {
+    var packets = Packets(milliseconds:240)
+    let signal = (0..<64000).map { Float($0) }
+    var output = [Float]()
+    packets.append(Array(signal.prefix(stop))) { output += $0 }
+    packets.finishInBatches()
+    packets.append(Array(signal.dropFirst(stop))) { output += $0 }
+    output += packets.drain()
+    precondition(output == signal)
+}
+print("Post-stop batching preserves every sample.")

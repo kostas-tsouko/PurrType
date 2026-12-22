@@ -28,16 +28,21 @@ actor Speech {
         warm.finish()
     }
 
-    func dictate(_ stream: AudioFeed, rate: Double, delay: Int) async throws -> Transcription {
+    func dictate(_ stream: AudioFeed, rate: Double, delay: Int, captureEnd:CaptureEnd, batchTail:Bool) async throws -> Transcription {
         guard let model else { throw CaptureFailure.model }
         try Task.checkCancellation()
         let resampler = try Mono16k(rate: rate)
         let session = model.makeStreamSession(transcriptionDelayMs: delay)
         var packets = Packets(milliseconds: 240)
+        var batching = false
         var frames = 0
         var activity = Activity()
         for try await data in stream {
             try Task.checkCancellation()
+            if batchTail && !batching && captureEnd.isSet {
+                batching = true
+                packets.finishInBatches()
+            }
             let audio = try resampler.process(data)
             frames += audio.count
             activity.add(audio)
@@ -52,8 +57,8 @@ actor Speech {
         }
         let tailStart = ProcessInfo.processInfo.systemUptime
         let flushed = try resampler.process(nil)
-        packets.append(flushed) { samples in _ = session.step(samples) }
-        let tail = packets.drain()
+        var tail = packets.drain()
+        tail.append(contentsOf:flushed)
         if !tail.isEmpty { session.step(tail) }
         try Task.checkCancellation()
         session.finish()
