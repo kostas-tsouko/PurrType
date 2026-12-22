@@ -356,6 +356,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         hint = manual ? "Mic test" : defaults.bool(forKey:"review") ? "Copy mode" :
             !prefs.accessibility ? "Accessibility denied" : "No verified cursor"
+        if !manual && !defaults.bool(forKey:"review") { Destination.prepareChatIfNeeded() }
         destination = manual || defaults.bool(forKey:"review") ? nil : Destination.focused()
         if destination != nil { hint = "Focus changed" }
         else if !manual && prefs.accessibility && !defaults.bool(forKey:"review") {
@@ -465,7 +466,12 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     private func pasteDetails(_ target:Destination?) -> String {
-        guard let target else { return "" }
+        guard let target else {
+            if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, id.hasPrefix("com.openai.") {
+                return " · " + id
+            }
+            return ""
+        }
         let route = Destination.route.isEmpty ? "No write" : Destination.route
         return " · " + target.role + " · " + route
     }
@@ -490,6 +496,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Destination.route = ""
             let app = NSWorkspace.shared.frontmostApplication?.processIdentifier
             let clicks = Destination.clicks
+            Destination.prepareChatIfNeeded()
             var target = Destination.focused()
             if target == nil && Destination.canRetryFocus {
                 Destination.prepareEditor()

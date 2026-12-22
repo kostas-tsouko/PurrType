@@ -15,6 +15,7 @@ struct Destination {
     let role: String
     let desktopChat: Bool
     let containerOnly: Bool
+    var windowOnly: Bool { containerOnly && role == "AXWindow" }
     static var dispatchedAt: Double?
     private static func markSent() { dispatchedAt = ProcessInfo.processInfo.systemUptime }
     static var route = ""
@@ -52,6 +53,12 @@ struct Destination {
         reason.hasPrefix("No input") || reason == "No focused control" ||
         reason == "Window unavailable" || reason == "Caret unavailable"
     }
+    static func prepareChatIfNeeded() {
+        guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+              PastePolicy.desktopChat(id) else { return }
+        prepareEditor()
+    }
+
     static func focused() -> Destination? {
         reason = "Accessibility denied"
         guard AXIsProcessTrusted() else { return nil }
@@ -134,6 +141,31 @@ struct Destination {
             fieldCandidate = opaque
             containerOnly = true
         }
+        // The desktop app can return no AXFocusedUIElement at all. Never
+        // fabricate a caret. This opt-in route can ONLY press its enabled Paste
+        // command, with the original foreground window, PID and click count.
+        if fieldCandidate == nil, chat, reason == "No focused control", allowContainer {
+            guard let win = activeWindow ?? element(root,"AXMainWindow") else {
+                reason = "Chat window missing"
+                return nil
+            }
+            var owner: pid_t = 0
+            let active = activeWindow != nil || (read(win,"AXMain") as? Bool) == true
+            guard PastePolicy.hiddenChat(bundle:bundle,enabled:allowContainer,reason:reason,windowActive:active),
+                  AXUIElementGetPid(win,&owner) == .success, owner == pid,
+                  read(win,"AXRole") as? String == "AXWindow",
+                  (read(win,"AXMinimized") as? Bool) != true,
+                  (read(win,"AXProtectedContent") as? Bool) != true,
+                  (read(win,"AXModal") as? Bool) != true,
+                  (read(win,"AXSheets") as? NSArray)?.count ?? 0 == 0,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                reason = "Chat window blocked"
+                return nil
+            }
+            reason = "Ready"
+            return Destination(pid:pid, field:win, window:win, caret:nil, count:nil, writable:false,
+                               preferPaste:true, role:"AXWindow", desktopChat:true, containerOnly:true, clickCount:clicks)
+        }
         guard let field = fieldCandidate else { return nil }
         AXUIElementSetMessagingTimeout(field, 0.15)
         var owner: pid_t = 0
@@ -190,6 +222,12 @@ struct Destination {
     }
     private func unchanged() -> Bool {
         guard let target = Self.focused() else { return false }
+        // If the editor becomes visible after accessibility starts up, it
+        // still has to pass all normal selection and secure-field checks.
+        if windowOnly && !target.containerOnly {
+            return target.desktopChat && pid == target.pid && target.clickCount == clickCount &&
+                CFEqual(window,target.window) && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        }
         return sameField(target) && target.clickCount == clickCount &&
             (caret == nil || target.caret == caret) &&
             (count == nil || target.count == count)
@@ -220,6 +258,12 @@ struct Destination {
 
     // Confirm without inspecting the document or resending an ambiguous request.
     private func observe(native:Bool) async -> Delivery {
+        if containerOnly {
+            // No measurable field. Keep the staged clipboard alive while
+            // the receiving app processes its menu action.
+            try? await Task.sleep(nanoseconds:450_000_000)
+            return .sent
+        }
         let intervals: [UInt64] = preferPaste ? [45,90,180,285,300] : [35,80,150,255]
         for ms in intervals {
             do { try await Task.sleep(nanoseconds:ms*1_000_000) } catch { break }
@@ -269,7 +313,7 @@ struct Destination {
         }
         let canPost = CGPreflightPostEventAccess()
         let chatRoute = UserDefaults.standard.string(forKey:"chatRoute") ?? "menu"
-        let nativeFirst = writable && ((!preferPaste && (UserDefaults.standard.bool(forKey:"nativeFirst") || !canPost))
+        let nativeFirst = !containerOnly && writable && ((!preferPaste && (UserDefaults.standard.bool(forKey:"nativeFirst") || !canPost))
             || (desktopChat && chatRoute == "native"))
         if nativeFirst, let result = await insert(text) { return result }
         // A release of Space can precede release of Control/Option. Never
@@ -285,7 +329,7 @@ struct Destination {
         }
 
         guard let backup = ClipboardBackup() else {
-            if !nativeFirst, let result = await insert(text) { return result }
+            if !containerOnly, !nativeFirst, let result = await insert(text) { return result }
             return .bubble("Clipboard unavailable")
         }
         guard !Task.isCancelled, unchanged() else { return changed }
@@ -327,7 +371,7 @@ struct Destination {
             return await observe(native:false)
         }
         backup.restore()
-        if !nativeFirst, let result = await insert(text) { return result }
+        if !containerOnly, !nativeFirst, let result = await insert(text) { return result }
         return .bubble(canPost ? "Paste unavailable" : "No Paste · Post denied")
     }
 }

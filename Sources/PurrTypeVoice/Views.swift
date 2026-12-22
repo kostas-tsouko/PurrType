@@ -133,7 +133,7 @@ struct Setup: View {
                     Text("Native").tag("native")
                 }.pickerStyle(.segmented)
                 Toggle("Allow ChatGPT to paste when the field is hidden",isOn:$chatContainer)
-                Text("Use only if the test reports AXGroup or AXWebArea. The same window and an enabled Paste menu are required. PurrType cannot verify the caret in this mode. Keep the composer focused and avoid terminals or selections.")
+                Text("For “No focused control”, AXGroup or AXWebArea. Only the same active ChatGPT window can receive Paste. Check your cursor first. This can replace a selection or paste into another control. Avoid terminals and private fields.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
             Toggle("Try native typing before Paste",isOn:$nativeFirst)

@@ -19,6 +19,10 @@ enum PastePolicy {
         enabled && desktopChat(bundle) && ["AXGroup","AXWebArea"].contains(role)
     }
 
+    static func hiddenChat(bundle:String, enabled:Bool, reason:String, windowActive:Bool) -> Bool {
+        enabled && desktopChat(bundle) && windowActive && reason == "No focused control"
+    }
+
     static func preferPaste(_ bundle:String) -> Bool {
         isChat(bundle) || ["chrome","firefox","safari","edge","brave","slack","discord","vscode",
             "cursor","notion","obsidian","teams","arc.browser","electron","chromium","windsurf","codium"]

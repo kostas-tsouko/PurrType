@@ -166,3 +166,14 @@ precondition(!PastePolicy.chatContainer(bundle:"com.openai.codex",enabled:false,
 precondition(!PastePolicy.chatContainer(bundle:"com.openai.chat",enabled:true,role:"AXButton"))
 precondition(!PastePolicy.chatContainer(bundle:"net.fake.chatgpt",enabled:true,role:"AXGroup"))
 print("ChatGPT compatibility boundaries passed.")
+for bundle in ["com.openai.codex","com.openai.chat","com.openai.chatgpt","com.apple.notes","com.apple.terminal","net.fake.chatgpt"] {
+    for enabled in [true,false] {
+        for active in [true,false] {
+            for reason in ["No focused control","Protected or read-only","Selection active","Secure input","No input (AXButton)"] {
+                let allowed = PastePolicy.hiddenChat(bundle:bundle,enabled:enabled,reason:reason,windowActive:active)
+                precondition(allowed == (bundle.hasPrefix("com.openai.") && enabled && active && reason == "No focused control"))
+            }
+        }
+    }
+}
+print("120 missing-control policy checks passed.")
