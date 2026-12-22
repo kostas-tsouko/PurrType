@@ -268,6 +268,10 @@ struct Destination {
             up.flags = .maskCommand
             down.post(tap:.cghidEventTap)
             up.post(tap:.cghidEventTap)
+            // The receiving app reads the clipboard asynchronously. Hold the
+            // staged text until it has consumed the paste, or the deferred
+            // restore() would hand it the previous clipboard content.
+            try? await Task.sleep(nanoseconds:300_000_000)
             return .sent
         }
         // No keyboard-events permission: press the app's own Edit > Paste
@@ -278,6 +282,9 @@ struct Destination {
         markSent()
         let result = AXUIElementPerformAction(command,"AXPress" as CFString)
         if result != .success { route += " (AX \(result.rawValue))" }
+        // Menu actions are processed on the receiving app's run loop; keep
+        // the staged clipboard alive until it has read the text.
+        try? await Task.sleep(nanoseconds:450_000_000)
         return .sent
     }
 

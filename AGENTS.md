@@ -98,8 +98,11 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
   when PostEvent is granted, otherwise the origin app's own Edit → Paste
   menu item via AX (`Destination.pasteItem(for:)`) — and must keep every
   gate (secure input, same-app-as-origin, click detection, modifier
-  release, denylist via `PastePolicy.excluded`). Never weaken the denylist
-  or label an unverified send as confirmed.
+  release, denylist via `PastePolicy.excluded`), and holds the staged
+  clipboard until the receiving app has consumed the paste — `restore()`
+  runs when the function returns, so returning immediately after posting
+  makes the target paste the *previous* clipboard content. Never weaken
+  the denylist or label an unverified send as confirmed.
 
 ## Testing conventions
 
