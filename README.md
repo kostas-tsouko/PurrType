@@ -28,11 +28,7 @@ Run git status and git diff before committing. Stage only the intended files. Fo
     git add Sources/PurrTypeVoice/Clean.swift test.swift
     git commit -m "Handle spoken list transitions"
 
-There is no hosted repository configured. To publish privately with an authenticated GitHub CLI when ready, run the command below once. It creates a new remote repository and pushes the existing commits. If you already have a repository, check its history and connect it separately. Never force-push over existing work.
-
-    gh repo create PurrType --private --source=. --remote=origin --push
-
-For later updates use git push. Once the remote is connected, use an editor agent inside the checkout or grant your coding tool access to that repository. A conversation outside the project cannot directly change the local Mac files.
+The private remote is configured at github.com/kostas-tsouko/PurrType (created with `gh repo create PurrType --private --source=. --remote=origin --push`). For later updates use git push. Never force-push over existing work. Keep the repository private until you explicitly choose to publish it.
 
 ### Source map
 
@@ -40,7 +36,10 @@ For later updates use git push. Once the remote is connected, use an editor agen
 | --- | --- |
 | Voice.swift | App lifecycle, capture, hotkeys, timers and results |
 | Destination.swift, PastePolicy.swift | Editor focus, safety checks and paste transport |
-| Clean.swift | Smart formatting and list detection |
+| Clean.swift | Transcript cleanup, list detection, render pipeline |
+| PromptStructure.swift | Semantic section detection and spoken layout commands |
+| FinalText.swift | Literal protection, content-preservation validation, outcomes |
+| DictationStream.swift, SessionFlow.swift | Streaming decode, early-end recovery, session phases |
 | WordEditor.swift, Vocabulary.swift | Voice keyword settings and local matching |
 | Speech.swift, Capture.swift, Packets.swift | Voxtral streaming, resampling, queue handling |
 | Island.swift, Motion.swift, Bubble.swift, Views.swift | Animation, fallback and settings |
@@ -61,19 +60,20 @@ If Accessibility shows a stale grant after rebuilding, use Show app and authoriz
 
 ## Speak structured prompts
 
-Choose Smart. Say the labels and pause between sections. At least two recognized labels are needed for section headings, except for an explicit checklist. “Colon” or punctuation can follow a label. The actual transcript determines formatting.
+Choose Smart. Speak naturally; explicit labels also work. The formatter detects semantic sections from natural phrasing (“I want you to act as…”, “We have a slow checkout page”, “Don't change the API”, “At the end I want an explanation…”, “The app crashes… I expected…”) and from explicit label grammar (“the first issue is that…”, “Task colon…”. At least two distinct sections — or one section with at least two explicitly marked items — are needed before text is restructured, so ordinary conversation and short requests stay prose. Sections render as Markdown headings (`## Role`, `## Tasks`, `## Constraints`, …) with numbered or bulleted items.
 
 | Dictate | Expected structure |
 | --- | --- |
+| I need you to fix the login page. The first issue is that the button does not work. The second issue is that the validation message is missing. Make sure you don't change the backend and don't add dependencies. | Prose intro, then ## Issues (numbered) and ## Constraints (bullets) |
+| I want you to act as a senior React developer. We have a slow checkout page. What I want is to investigate performance. Don't change the API. At the end I want an explanation. | ## Role, ## Context, ## Tasks, ## Constraints, ## Expected output |
+| The app crashes when I open settings. I expected it to open normally. | ## Actual behavior and ## Expected behavior |
 | Task colon Fix login. Current behavior colon Blank screen. Expected behavior colon Show the account. | Three Markdown headings for a bug report |
-| Role colon Reviewer. Constraints colon Do not change the API. Output format colon A diff. | Role, constraints and output format |
-| Goal colon Compare plans. Audience colon Founders. Tone colon Direct. | Goal, audience and tone |
 | Checklist colon First build then run tests. | Markdown checkboxes |
-| First do this, then this, then that. | Numbered steps |
+| First do this, then this, then that. | Numbered steps (no heading) |
 | Bullet point Swift. Bullet point React. | Bullets |
 | Keep the API. New paragraph, explain the tradeoffs. | Paragraph break |
 
-Other section labels include Input, Instructions, Context, Requirements, Acceptance criteria, Reproduction steps, Test cases and Examples. Smart organizes text without a second model or invented requirements. Clean removes distinct fillers. Verbatim skips formatting and voice keywords. Use it for precise quotations or code.
+Other section labels include Input, Instructions, Context, Requirements, Acceptance criteria, Reproduction steps, Test cases, Questions, Examples, Pros and Cons. Content words are preserved verbatim: only fillers, ordinals, label grammar and discourse connectives are consumed, and every consumption is recorded so the validator can allow exactly those changes. Coordinate clauses split only when both sides are parallel (“Find X and improve Y”, “Don't A and don't B”). Ambiguous phrases, corrections and negations stay as dictated. Smart organizes text without a second model or invented requirements. Clean removes distinct fillers. Verbatim skips formatting and voice keywords. Use it for precise quotations or code.
 
 ## Voice keywords
 
@@ -87,13 +87,13 @@ The pinned MLX Audio Swift streaming session ignores further samples after its d
 
 The old 60-second recording cap and 30-second post-stop timeout were possible cutoff paths. Neither proves what happened in a particular previous recording. There is still a four-minute per-take cap to bound memory. Escape cancels the current take, including an ongoing retry between inference calls.
 
-Smart formatting recognizes paired spoken layout commands (open/close quote, bold/end bold, code block/end code block), numbered lists with an end-list command, explicit nested sub-bullets, introductory phrases, and clear semantic labels such as the first issue or the goal is. Unknown clauses stay as dictated. The formatter uses local deterministic rules and checks ordered content and protected literals before delivery. This is a conservative heuristic, not a guarantee of semantic equivalence or transcription accuracy. On a failed check it offers the complete available raw transcript for review.
+Smart formatting recognizes paired spoken layout commands (open/close quote, bold/end bold, code block/end code block), numbered lists with an end-list command, explicit nested sub-bullets, introductory phrases, clear semantic labels such as the first issue or the goal is, and natural section phrasing (role, context, tasks, constraints, expected output, questions, examples, pros/cons, bug reports). Sentence splitting tolerates lowercase transcripts. Unknown clauses stay as dictated. The formatter uses local deterministic rules; a provenance plan records every consumed cue and added heading, and the validator walks input and output tokens allowing exactly those changes plus protected literals before delivery. Instruction-injection probes (“ignore previous instructions”) are never restructured. On a failed check it offers the complete available raw transcript for review. Diagnostics distinguish four outcomes — formatted, no format applicable, rejected by validation, raw fallback — logged without transcript content when development diagnostics are enabled. Tests/Evaluation.swift runs a 62-case dataset across casual speech, lists, technical prompts, bug reports, corrections, vocabulary, literals and lowercase input, and reports pass rate, outcome distribution, fallback rate, unnecessary formatting and processing time.
 
 ### Mac regression check
 
 1. Quit PurrType and run bash test.sh and bash run.sh --rebuild from the checkout.
 2. In Notes and in Verbatim mode, speak for 30, 60 and 120 seconds. Include a natural pause of five to ten seconds, multiple sentences, a short list and a distinctive final phrase. Verify recording stays active, then verify the last phrase is present.
-3. Repeat with Smart and with a saved voice keyword. Test “I need you to list cut, then doy, then sun” and a spoken bug report with two numbered issues and two constraints. Use Copy original transcript to check the source.
+3. Repeat with Smart and with a saved voice keyword. Test “I need you to list cut, then doy, then sun” and a spoken bug report with two numbered issues and two constraints. Use Copy original transcript to check the source. Also dictate a natural prompt without labels — “I want you to act as a senior React developer. We have a checkout page that is really slow. What I want is to investigate the performance. Don't change the API and don't introduce dependencies. At the end I want an explanation of what you changed and why.” — and verify it arrives as ## Role, ## Context, ## Tasks, ## Constraints and ## Expected output sections. Dictate a casual message (“Hey Alex, um, can you send me the file?”) and verify it stays a single prose sentence with the comma after Alex intact.
 4. Test a new take immediately after cancelling the previous one, and test a long recording with manual copy. The old take must not paste. Use Test auto-paste in Notes and the ChatGPT editor with the currently configured compatibility mode.
 5. For a replay or incomplete result, review the bubble and retry if needed. No automatic paste should occur.
 6. To collect timing and frame diagnostics, quit the app, enable the user default and reopen it. The logs contain phase names, duration, frame/token/character counts and status, without transcript text.
