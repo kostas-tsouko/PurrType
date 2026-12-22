@@ -153,6 +153,46 @@ enum PromptStructure {
             .components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+            .flatMap { splitRunOn($0) }
+    }
+
+    // Strong clause cues that almost always start a new thought when they
+    // appear mid-sentence in an unpunctuated run-on dictation.
+    private static let runOnCues = [
+        "what i want is to", "what i need is to", "what we want is to", "what we need is to",
+        "at the end i want", "at the end i need", "at the end we want", "at the end we need",
+        "i want you to", "i need you to", "make sure you", "don't", "don’t", "do not"
+    ]
+
+    // Long run-ons are split at the earliest strong cue that leaves a real
+    // clause before it. Coordinate continuations ("…and don't…") and
+    // sentence-initial cues are not split points. Short sentences and
+    // cue-free text are returned untouched.
+    private static func splitRunOn(_ sentence: String) -> [String] {
+        guard sentence.split(separator: " ").count > 14 else { return [sentence] }
+        var bestCut: String.Index?
+        for cue in runOnCues {
+            var searchStart = sentence.startIndex
+            while let r = sentence.range(of: " " + cue, options: .caseInsensitive,
+                                          range: searchStart..<sentence.endIndex) {
+                let after = r.upperBound
+                let boundaryOK = after == sentence.endIndex ||
+                    sentence[after].isWhitespace || ",.:;!?".contains(sentence[after])
+                let prefix = sentence[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
+                let prefixWords = prefix.split(separator: " ")
+                let endsWithAnd = prefixWords.last.map { ["and","or"].contains($0.lowercased()) } == true
+                if boundaryOK && prefixWords.count >= 4 && !endsWithAnd {
+                    if bestCut == nil || r.lowerBound < bestCut! { bestCut = r.lowerBound }
+                    break
+                }
+                searchStart = after
+            }
+        }
+        guard let cut = bestCut else { return [sentence] }
+        let before = String(sentence[..<cut]).trimmingCharacters(in: .whitespaces)
+        let after = String(sentence[cut...]).trimmingCharacters(in: .whitespaces)
+        guard !before.isEmpty, !after.isEmpty else { return [sentence] }
+        return splitRunOn(before) + splitRunOn(after)
     }
 
     // MARK: Classification
@@ -479,7 +519,11 @@ enum PromptStructure {
         var blocks: [String] = []
         for group in groups {
             guard let section = group.section else {
-                blocks.append(group.prose.map { DictationFormat.capital($0) }.joined(separator: " "))
+                blocks.append(group.prose.map { sentence -> String in
+                    var p = DictationFormat.capital(sentence)
+                    if p.last.map({ !".?!…".contains($0) }) == true { p += "." }
+                    return p
+                }.joined(separator: " "))
                 continue
             }
             plan.adds.append(section.title)

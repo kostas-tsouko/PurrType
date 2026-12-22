@@ -145,6 +145,12 @@ let evalCases: [(category:String, input:String, expected:String)] = [
      "## Issues\n\n1. The button does not work.\n2. The validation message is missing."),
     ("lowercase","we have a slow checkout page. don't change the api.",
      "## Context\n\nWe have a slow checkout page.\n\n## Constraints\n\n- Don't change the api."),
+
+    // Unpunctuated run-ons split at strong clause cues.
+    ("run-on","I want you to act as a senior React developer. We have a checkout page that is really slow what I want is to investigate the performance find unnecessary renders and improve the loading time don't change the API and don't introduce dependencies At the end I want an explanation of what you changed and why.",
+     "## Role\n\nAct as a senior React developer.\n\n## Context\n\nWe have a checkout page that is really slow.\n\n## Tasks\n\n1. Investigate the performance find unnecessary renders.\n2. Improve the loading time.\n\n## Constraints\n\n- Don't change the API.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
+    ("run-on","i want you to act as a senior react developer we have a checkout page that is really slow",
+     "i want you to act as a senior react developer we have a checkout page that is really slow"),
 ]
 
 var evalFailures = [String]()
