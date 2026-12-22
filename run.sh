@@ -10,12 +10,22 @@ check_app() {
         echo "Unexpected item at $app. Left it untouched."; exit 1;
     }
     version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
-    [[ "$version" = "0.4.0" || "$version" = "0.4.1" || "$version" = "0.4.2" || "$version" = "0.4.3" || "$version" = "0.4.4" ]] || { echo "Unexpected version $version. Left it untouched."; exit 1; }
+    [[ "$version" = "0.4.0" || "$version" = "0.4.1" || "$version" = "0.4.2" || "$version" = "0.4.3" || "$version" = "0.4.4" || "$version" = "0.5.0" ]] || { echo "Unexpected version $version. Left it untouched."; exit 1; }
 }
 version=""
 if [[ -e "$app" || -L "$app" ]]; then check_app; fi
-if [[ "$version" = "0.4.4" ]]; then
-    echo "Opening installed PurrType 0.4.4."
+# Detect edits even before a commit, and re-open unchanged installs without recompiling.
+fingerprint() {
+    {
+        shasum -a 256 Info.plist PurrType.icns Package.swift Sources/PurrTypeVoice/*.swift test.swift test.sh run.sh
+        if [[ -f Package.resolved ]]; then shasum -a 256 Package.resolved; fi
+        printf '%s\n' "$PURRTYPE_SIGN_IDENTITY"
+    } | shasum -a 256 | cut -d' ' -f1
+}
+PURRTYPE_SIGN_IDENTITY="${PURRTYPE_SIGN_IDENTITY:--}"
+stamp=Contents/Resources/source.sha256
+if [[ "$version" = "0.5.0" && -f "$app/$stamp" && "$(cat "$app/$stamp")" = "$(fingerprint)" && "$#" == 0 ]]; then
+    echo "Opening unchanged PurrType 0.5.0."
     open "$app"
     exit 0
 fi
@@ -27,9 +37,9 @@ ensure_quit() {
 }
 ensure_quit
 echo 'Checking cleanup, packet boundaries and microphone sample conversion…'
-cat Sources/PurrTypeVoice/{Clean,Packets,Capture,Motion,Vocabulary,PastePolicy}.swift test.swift | xcrun swift -swift-version 5 -
+bash test.sh
 derived="$PWD/.build-xcode"
-for prior in "$HOME/PurrType-043" "$HOME/PurrType-042" "$HOME/PurrType-041" "$HOME/PurrType" "$HOME/PurrType-Live" "$HOME/PurrType-Voice-021"; do
+for prior in "$PWD" "$HOME/PurrType-044" "$HOME/PurrType-043" "$HOME/PurrType-042" "$HOME/PurrType-041" "$HOME/PurrType" "$HOME/PurrType-Live" "$HOME/PurrType-Voice-021"; do
     if [[ -d "$prior/.build-xcode/SourcePackages/checkouts/mlx-audio-swift" ]] && cmp -s Package.swift "$prior/Package.swift" && [[ ! -L "$prior/.build-xcode" ]]; then
         derived="$prior/.build-xcode"
         echo "Reusing Xcode build data from $prior."
@@ -44,10 +54,17 @@ if ! xcodebuild -scheme PurrTypeVoice -configuration Release -destination 'platf
 fi
 products="$derived/Build/Products/Release"
 tmp=$(mktemp -d "$PWD/.voice-build.XXXXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+cleanup_build() {
+    if [[ -d "$tmp/previous/PurrType.app" && ! -e "$app" ]]; then
+        mv "$tmp/previous/PurrType.app" "$app" || { echo "Recover the prior build from $tmp/previous"; return 1; }
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup_build EXIT
 contents="$tmp/PurrType.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 cp Info.plist "$contents/"
+fingerprint > "$tmp/PurrType.app/$stamp"
 if [[ -f PurrType.icns ]]; then cp PurrType.icns "$contents/Resources/"; fi
 cp "$products/PurrTypeVoice" "$contents/MacOS/"
 for f in "$products"/*.bundle "$products"/*.metallib; do
@@ -61,16 +78,25 @@ ensure_quit
 backup=""
 if [[ -e "$app" || -L "$app" ]]; then
     check_app
-    [[ "$version" = "0.4.0" || "$version" = "0.4.1" || "$version" = "0.4.2" || "$version" = "0.4.3" ]] || exit 1
-    backup=$(mktemp -d "$PWD/backup-prior.XXXXXXXX")
+    if [[ "$version" == 0.5.0 ]]; then
+        # The existing development build stays available until the swap succeeds.
+        backup="$tmp/previous"
+        mkdir "$backup"
+    else
+        backup=$(mktemp -d "$PWD/backup-prior.XXXXXXXX")
+        echo "Saving prior release in $backup"
+    fi
     mv "$app" "$backup/PurrType.app"
-    echo "Previous app saved in $backup"
+
 fi
 if ! mv "$tmp/PurrType.app" "$app"; then
-    if [[ -n "$backup" && ! -e "$app" ]]; then mv "$backup/PurrType.app" "$app"; fi
+    if [[ -n "$backup" && ! -e "$app" ]]; then
+        trap - EXIT
+        mv "$backup/PurrType.app" "$app"
+    fi
     exit 1
 fi
-echo "Installed PurrType 0.4.4."
+echo "Installed PurrType 0.5.0."
 echo "Open PurrType Settings and check AX and keyboard events."
 echo "If Accessibility appears enabled but reports denied, quit PurrType and run bash repair-access.sh."
 open "$app"

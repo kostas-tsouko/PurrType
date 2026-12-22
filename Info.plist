@@ -5,8 +5,8 @@
 <key>CFBundleName</key><string>PurrType</string>
 <key>CFBundleIdentifier</key><string>local.purrtype.mac</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>9</string>
-<key>CFBundleShortVersionString</key><string>0.4.4</string>
+<key>CFBundleVersion</key><string>10</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
 <key>NSMicrophoneUsageDescription</key><string>PurrType records short voice clips for local dictation when you start dictation.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSUIElement</key><true/><key>CFBundleIconFile</key><string>PurrType.icns</string></dict></plist>
