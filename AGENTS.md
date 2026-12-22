@@ -21,8 +21,12 @@ and runs in milliseconds.
   `Sources/PurrTypeVoice/*.swift` (subset) + `test.swift` + `Tests/*.swift`
   into `xcrun swift -`. Tests are precondition-based; the first failure
   aborts with a message. All groups must print "passed".
-- `bash run.sh` — runs tests, Release build, ad-hoc codesign, installs to
+- `bash run.sh` — runs tests, Release build, codesign, installs to
   `~/Applications/PurrType.app`, launches. The app must be quit first.
+  Signs with the stable `PurrType Local Signing` Keychain identity when
+  present (TCC grants survive rebuilds); `PURRTYPE_SIGN_IDENTITY` overrides,
+  `-` forces ad-hoc. `bash fix-signing.sh` is the one-time migration that
+  re-signs and clears the old cdhash-pinned grants.
 - Native build only:
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme PurrTypeVoice -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$PWD/.build-xcode" -jobs 2 build`
 - Never run the bare executable from an IDE: it changes the permission
@@ -90,8 +94,10 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
   model calls, no transcript logging.
 - Ambiguous words are preserved as dictated, never "corrected" by guessing.
 - Delivery safety: verified paste requires a recognized writable field;
-  the opt-in `pasteEverywhere` fallback posts ⌘V unverified and must keep
-  every gate (secure input, same-app-as-origin, click detection, modifier
+  the opt-in `pasteEverywhere` fallback delivers unverified — synthetic ⌘V
+  when PostEvent is granted, otherwise the origin app's own Edit → Paste
+  menu item via AX (`Destination.pasteItem(for:)`) — and must keep every
+  gate (secure input, same-app-as-origin, click detection, modifier
   release, denylist via `PastePolicy.excluded`). Never weaken the denylist
   or label an unverified send as confirmed.
 
@@ -115,6 +121,12 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
 - User defaults domain `local.purrtype.mac` (`formatMode`, `voiceWords`,
   `developmentDiagnostics`, …). Diagnostics:
   `defaults write local.purrtype.mac developmentDiagnostics -bool YES`.
+- Signing: ad-hoc signatures pin TCC grants (Accessibility, PostEvent,
+  Microphone) to each build's cdhash — every rebuild orphans them. The
+  `PurrType Local Signing` self-signed identity (login Keychain) keeps the
+  designated requirement stable across rebuilds. If grants reset
+  unexpectedly, check `codesign -dv ~/Applications/PurrType.app` shows
+  `Authority=PurrType Local Signing`, not `Signature=adhoc`.
 - Git: private remote `origin` = `github.com/kostas-tsouko/PurrType`.
   Checkpoint before big changes; never publish publicly without explicit
   authorization. `.build-xcode/` is reused derived data (gitignored).

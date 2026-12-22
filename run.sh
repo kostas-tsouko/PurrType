@@ -22,7 +22,17 @@ fingerprint() {
         printf '%s\n' "$PURRTYPE_SIGN_IDENTITY"
     } | shasum -a 256 | cut -d' ' -f1
 }
-PURRTYPE_SIGN_IDENTITY="${PURRTYPE_SIGN_IDENTITY:--}"
+# Sign with the stable local identity when present so macOS permission
+# grants survive rebuilds (ad-hoc signatures pin grants to each build's
+# cdhash, orphaning them on every recompile). PURRTYPE_SIGN_IDENTITY
+# overrides; "-" forces ad-hoc.
+if [[ -z "${PURRTYPE_SIGN_IDENTITY:-}" ]]; then
+    if security find-certificate -c "PurrType Local Signing" >/dev/null 2>&1; then
+        PURRTYPE_SIGN_IDENTITY="PurrType Local Signing"
+    else
+        PURRTYPE_SIGN_IDENTITY="-"
+    fi
+fi
 stamp=Contents/Resources/source.sha256
 if [[ "$version" = "0.5.0" && -f "$app/$stamp" && "$(cat "$app/$stamp")" = "$(fingerprint)" && "$#" == 0 ]]; then
     echo "Opening unchanged PurrType 0.5.0."
