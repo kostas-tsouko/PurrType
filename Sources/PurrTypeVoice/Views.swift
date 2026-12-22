@@ -33,6 +33,8 @@ struct Setup: View {
     @ObservedObject var prefs: Preferences
     @AppStorage("toggle") var toggle = false
     @AppStorage("balanced") var balanced = false
+    @AppStorage("chatRoute") var chatRoute = "menu"
+    @AppStorage("chatContainer") var chatContainer = false
     @AppStorage("nativeFirst") var nativeFirst = false
     @AppStorage("formatMode") var formatMode = "smart"
     @AppStorage("review") var review = false
@@ -123,6 +125,17 @@ struct Setup: View {
                     Text("Verbatim").tag("verbatim")
                 }.labelsHidden().pickerStyle(.segmented).frame(width:260)
             }
+            VStack(alignment:.leading,spacing:8) {
+                Label("ChatGPT desktop",systemImage:"text.bubble").font(.headline)
+                Picker("Paste method",selection:$chatRoute) {
+                    Text("Edit menu").tag("menu")
+                    Text("⌘V").tag("keys")
+                    Text("Native").tag("native")
+                }.pickerStyle(.segmented)
+                Toggle("Allow ChatGPT to paste when the field is hidden",isOn:$chatContainer)
+                Text("Use only if the test reports AXGroup or AXWebArea. The same window and an enabled Paste menu are required. PurrType cannot verify the caret in this mode. Keep the composer focused and avoid terminals or selections.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
             Toggle("Try native typing before Paste",isOn:$nativeFirst)
             Toggle("Always show copy bubble (disable typing and paste)",isOn:$review)
             Toggle("Reduce motion",isOn:$reduced)

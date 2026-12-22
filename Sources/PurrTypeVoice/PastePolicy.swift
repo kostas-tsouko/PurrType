@@ -11,6 +11,14 @@ enum PastePolicy {
         bundle == "com.openai.chat" || bundle == "com.openai.codex" || bundle.contains("chatgpt")
     }
 
+    static func desktopChat(_ bundle:String) -> Bool {
+        ["com.openai.chat","com.openai.codex","com.openai.chatgpt"].contains(bundle.lowercased())
+    }
+
+    static func chatContainer(bundle:String, enabled:Bool, role:String) -> Bool {
+        enabled && desktopChat(bundle) && ["AXGroup","AXWebArea"].contains(role)
+    }
+
     static func preferPaste(_ bundle:String) -> Bool {
         isChat(bundle) || ["chrome","firefox","safari","edge","brave","slack","discord","vscode",
             "cursor","notion","obsidian","teams","arc.browser","electron","chromium","windsurf","codium"]

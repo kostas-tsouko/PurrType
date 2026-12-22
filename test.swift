@@ -161,3 +161,8 @@ for native in [true,false] {
     precondition(PastePolicy.dispatched(native:native,observed:true) == (native ? .typed : .pasted))
 }
 print("ChatGPT routing, editor and post-dispatch checks passed.")
+precondition(PastePolicy.chatContainer(bundle:"com.openai.codex",enabled:true,role:"AXGroup"))
+precondition(!PastePolicy.chatContainer(bundle:"com.openai.codex",enabled:false,role:"AXGroup"))
+precondition(!PastePolicy.chatContainer(bundle:"com.openai.chat",enabled:true,role:"AXButton"))
+precondition(!PastePolicy.chatContainer(bundle:"net.fake.chatgpt",enabled:true,role:"AXGroup"))
+print("ChatGPT compatibility boundaries passed.")

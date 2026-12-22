@@ -13,6 +13,10 @@ struct Destination {
     let writable: Bool
     let preferPaste: Bool
     let role: String
+    let desktopChat: Bool
+    let containerOnly: Bool
+    static var dispatchedAt: Double?
+    private static func markSent() { dispatchedAt = ProcessInfo.processInfo.systemUptime }
     static var route = ""
     let clickCount: UInt64
 
@@ -40,7 +44,7 @@ struct Destination {
         if PastePolicy.isChat(bundle) || ["vscode","cursor","sublime_merge","slack","discord","notion","obsidian","windsurf","codium","electron","teams","chatgpt"].contains(where:{bundle.contains($0)}) {
             _ = AXUIElementSetAttributeValue(root,"AXManualAccessibility" as CFString,true as CFTypeRef)
         }
-        if ["chrome","brave","edge","arc.browser","chromium"].contains(where:{bundle.contains($0)}) {
+        if PastePolicy.desktopChat(bundle) || ["chrome","brave","edge","arc.browser","chromium"].contains(where:{bundle.contains($0)}) {
             _ = AXUIElementSetAttributeValue(root,"AXEnhancedUserInterface" as CFString,true as CFTypeRef)
         }
     }
@@ -68,7 +72,15 @@ struct Destination {
         // Query only focused references, not a document's accessibility tree.
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system,0.12)
-        let candidates = [element(system,"AXFocusedUIElement"), element(root,"AXFocusedUIElement")].compactMap { $0 }
+        let chat = PastePolicy.desktopChat(bundle)
+        let activeWindow = element(root,"AXFocusedWindow")
+        var candidates = [element(system,"AXFocusedUIElement"), element(root,"AXFocusedUIElement")].compactMap { $0 }
+        if chat, let activeWindow, let focusedChild = element(activeWindow,"AXFocusedUIElement") {
+            candidates.append(focusedChild)
+        }
+        var opaque: AXUIElement?
+        let allowContainer = UserDefaults.standard.bool(forKey:"chatContainer")
+        var containerOnly = false
         // Chromium may report the text node inside contenteditable as focused.
         // Follow only the focus chain and its nearest enclosing editor.
         var fieldCandidate: AXUIElement?
@@ -98,7 +110,14 @@ struct Destination {
                     }
                     var settable = DarwinBoolean(false)
                     let write = AXUIElementIsAttributeSettable(current,"AXSelectedText" as CFString,&settable) == .success && settable.boolValue
-                    let isComposer = (read(current,"AXDOMIdentifier") as? String) == "prompt-textarea"
+                    let dom = read(current,"AXDOMIdentifier") as? String
+                    let identifier = chat ? read(current,"AXIdentifier") as? String : nil
+                    let isComposer = dom == "prompt-textarea" || identifier == "prompt-textarea"
+                    if chat, CFEqual(current,anchor), opaque == nil,
+                       PastePolicy.chatContainer(bundle:bundle,enabled:allowContainer,role:kind),
+                       (read(current,"AXFocused") as? Bool) != false {
+                        opaque = current
+                    }
                     if PastePolicy.input(role:kind, editable:read(current,"AXEditable") as? Bool,
                                          writable:write, composer:isComposer) {
                         fieldCandidate = current
@@ -111,12 +130,16 @@ struct Destination {
                 }
             }
         }
+        if fieldCandidate == nil, let opaque {
+            fieldCandidate = opaque
+            containerOnly = true
+        }
         guard let field = fieldCandidate else { return nil }
         AXUIElementSetMessagingTimeout(field, 0.15)
         var owner: pid_t = 0
         reason = "Window unavailable"
         guard AXUIElementGetPid(field, &owner) == .success, owner == pid,
-              let win = element(root,"AXFocusedWindow") ?? element(field,"AXWindow") else { return nil }
+              let win = activeWindow ?? element(field,"AXWindow") else { return nil }
         let role = (read(field,"AXRole") as? String) ?? "unknown"
         let editable = read(field,"AXEditable") as? Bool
         reason = "Protected or read-only"
@@ -149,7 +172,7 @@ struct Destination {
             if let selected, !selected.isEmpty { return nil }
             var valueWritable = DarwinBoolean(false)
             let canEdit = AXUIElementIsAttributeSettable(field,"AXValue" as CFString,&valueWritable) == .success && valueWritable.boolValue
-            guard selected == "" || editable == true || canEdit || supported || composer else {
+            guard selected == "" || editable == true || canEdit || supported || composer || containerOnly else {
                 reason = "Caret unavailable"
                 return nil
             }
@@ -158,11 +181,11 @@ struct Destination {
         reason = "Ready"
         return Destination(pid:pid, field:field, window:win, caret:range.location < 0 ? nil : range.location,
                            count:length, writable:supported, preferPaste:PastePolicy.preferPaste(bundle),
-                           role:role, clickCount:clicks)
+                           role:role, desktopChat:chat, containerOnly:containerOnly, clickCount:clicks)
     }
 
     private func sameField(_ other: Destination) -> Bool {
-        other.pid == pid && CFEqual(field,other.field) && CFEqual(window,other.window)
+        other.pid == pid && other.containerOnly == containerOnly && CFEqual(field,other.field) && CFEqual(window,other.window)
             && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     }
     private func unchanged() -> Bool {
@@ -188,7 +211,7 @@ struct Destination {
                 let modifiers = Self.read(command,"AXMenuItemCmdModifiers") as? Int
                 let plainPaste = key?.lowercased() == "v" && modifiers == 0
                 guard (["Paste","Επικόλληση"].contains(name) || plainPaste),
-                      (Self.read(command,"AXEnabled") as? Bool) == true else { continue }
+                      (Self.read(command,"AXEnabled") as? Bool) == true, children(command).isEmpty else { continue }
                 return command
             }
         }
@@ -197,13 +220,21 @@ struct Destination {
 
     // Confirm without inspecting the document or resending an ambiguous request.
     private func observe(native:Bool) async -> Delivery {
-        let intervals: [UInt64] = preferPaste ? [100,150,250,350,350] : [75,125,200,250]
+        let intervals: [UInt64] = preferPaste ? [45,90,180,285,300] : [35,80,150,255]
         for ms in intervals {
             do { try await Task.sleep(nanoseconds:ms*1_000_000) } catch { break }
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
                   Self.clicks == clickCount else { break }
-            if let after = Self.focused(), sameField(after),
-               PastePolicy.advanced(from:caret,to:after.caret) || PastePolicy.advanced(from:count,to:after.count) {
+            // The original field can report movement directly. Re-scanning the
+            // entire focus chain on every poll is costly on Electron.
+            guard caret != nil || count != nil else { continue }
+            let length = Self.read(field,"AXNumberOfCharacters") as? Int
+            var range = CFRange(location:-1,length:0)
+            if let raw = Self.read(field,"AXSelectedTextRange"), CFGetTypeID(raw) == AXValueGetTypeID() {
+                _ = AXValueGetValue(raw as! AXValue,.cfRange,&range)
+            }
+            if PastePolicy.advanced(from:caret,to:range.location) || PastePolicy.advanced(from:count,to:length) {
+
                 return PastePolicy.dispatched(native:native,observed:true)
             }
         }
@@ -215,6 +246,7 @@ struct Destination {
         guard writable else { return nil }
         guard !Task.isCancelled, unchanged() else { return .bubble("Cursor changed") }
         Self.route = "Native"
+        Self.markSent()
         let result = AXUIElementSetAttributeValue(field,"AXSelectedText" as CFString,text as CFString)
         switch result {
         case .attributeUnsupported, .notImplemented, .illegalArgument, .invalidUIElement:
@@ -227,6 +259,7 @@ struct Destination {
 
     func deliver(_ text:String) async -> Delivery {
         Self.route = ""
+        Self.dispatchedAt = nil
         let changed = Delivery.bubble("Cursor changed")
         guard AXIsProcessTrusted() else { return .bubble("Accessibility denied") }
         guard !text.isEmpty, !Task.isCancelled else { return changed }
@@ -235,7 +268,9 @@ struct Destination {
             guard !Task.isCancelled, unchanged() else { return changed }
         }
         let canPost = CGPreflightPostEventAccess()
-        let nativeFirst = writable && !preferPaste && (UserDefaults.standard.bool(forKey:"nativeFirst") || !canPost)
+        let chatRoute = UserDefaults.standard.string(forKey:"chatRoute") ?? "menu"
+        let nativeFirst = writable && ((!preferPaste && (UserDefaults.standard.bool(forKey:"nativeFirst") || !canPost))
+            || (desktopChat && chatRoute == "native"))
         if nativeFirst, let result = await insert(text) { return result }
         // A release of Space can precede release of Control/Option. Never
         // generate Paste while the user's modifiers are still held.
@@ -260,30 +295,36 @@ struct Destination {
         // Allow browser renderers to see the new clipboard before posting Cmd-V.
         do { try await Task.sleep(nanoseconds:preferPaste ? 65_000_000 : 25_000_000) }
         catch { return changed }
-        let command = canPost ? nil : pasteItem()
+        let preferMenu = desktopChat && chatRoute != "keys"
+        let command = (!canPost || preferMenu || containerOnly) ? pasteItem() : nil
+        if containerOnly && command == nil { return .bubble("No enabled Paste") }
         guard !Task.isCancelled, unchanged(), backup.ownsClipboard, !IsSecureEventInputEnabled(),
               CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty else { return changed }
 
-        if canPost, let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
-           let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false) {
-            Self.route = "⌘V"
-            down.flags = .maskCommand
-            up.flags = .maskCommand
-            down.post(tap:.cghidEventTap)
-            up.post(tap:.cghidEventTap)
-            return await observe(native:false)
-        }
         if let command {
-            Self.route = "Edit → Paste"
+            Self.route = containerOnly ? "Chat menu" : "Edit → Paste"
             AXUIElementSetMessagingTimeout(command,0.35)
+            Self.markSent()
             let result = AXUIElementPerformAction(command,"AXPress" as CFString)
             switch result {
             case .actionUnsupported, .notImplemented, .illegalArgument, .invalidUIElement:
-                break
+                // Fall through only on a definitive rejection. Never double-send.
+                guard !Task.isCancelled, unchanged(), backup.ownsClipboard, !IsSecureEventInputEnabled(),
+                      CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty else { return changed }
             default:
                 if result != .success { Self.route += " (AX \(result.rawValue))" }
                 return await observe(native:false)
             }
+        }
+        if !containerOnly, canPost, let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
+           let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false) {
+            Self.route = "⌘V"
+            down.flags = .maskCommand
+            up.flags = .maskCommand
+            Self.markSent()
+            down.post(tap:.cghidEventTap)
+            up.post(tap:.cghidEventTap)
+            return await observe(native:false)
         }
         backup.restore()
         if !nativeFirst, let result = await insert(text) { return result }
