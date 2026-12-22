@@ -56,6 +56,8 @@ struct Setup: View {
     @AppStorage("formatMode") var formatMode = "smart"
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
+    @State private var showKeywords = false
+    @State private var showAdvanced = false
     var body: some View {
         ScrollView {
         VStack(alignment:.leading, spacing:10) {
@@ -83,7 +85,17 @@ struct Setup: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Toggle("Tap to start, tap again to stop",isOn:$toggle)
             }.padding(14).background(Color.purple.opacity(0.10),in:RoundedRectangle(cornerRadius:14))
-            WordEditor(prefs:prefs)
+            HStack {
+                Text("Text mode")
+                Spacer()
+                Picker("",selection:$formatMode) {
+                    Text("Smart").tag("smart")
+                    Text("Clean").tag("clean")
+                    Text("Verbatim").tag("verbatim")
+                }.labelsHidden().pickerStyle(.segmented).frame(width:260)
+            }
+            Text("Smart structures prompts into sections and lists. Clean only tidies the text. Verbatim keeps every word.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
                 Label("Microphone",systemImage:"mic.fill")
                 Spacer()
@@ -108,73 +120,71 @@ struct Setup: View {
                 if !prefs.accessibility || !prefs.postEvents {
                     Text("Open Accessibility. If PurrType is already enabled, remove the old entry, add the current app and reopen it.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    HStack {
+                        Button("Open access settings") { prefs.access?() }
+                        Button("Show app") { prefs.reveal?() }
+                        Spacer()
+                        Button("Recheck") { prefs.checkAccess?() }
+                    }.controlSize(.small)
                 }
-                HStack {
-                    Button("Open access settings") { prefs.access?() }
-                    Button("Show app") { prefs.reveal?() }
-                    Spacer()
-                    Button("Recheck") { prefs.checkAccess?() }
-                }.controlSize(.small)
                 HStack {
                     Button("Test auto-paste") { prefs.pasteTest?() }.disabled(!prefs.accessibility || review)
                     Text("Switch to a blank note within 3 seconds.").font(.caption).foregroundStyle(.secondary)
                 }.controlSize(.small)
-                if !prefs.accessReport.isEmpty {
-                    Text(prefs.accessReport).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                }
             }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
-            Text("Auto-paste briefly uses the clipboard. Click the bubble to copy if there’s no supported field. Audio stays local.")
+            Toggle("Auto-paste everywhere (⌘V fallback)",isOn:$pasteEverywhere)
+            Text("When no field can be verified, posts ⌘V to the app you started in. Can replace a selection; terminals and password apps are always refused.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false, vertical:true)
+            Text("Auto-paste briefly uses the clipboard. Audio stays on this Mac.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Divider()
-            HStack {
-                Text("Recognition")
-                Spacer()
-                Picker("",selection:$balanced) {
-                    Text("Fast").tag(false)
-                    Text("Balanced").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:190)
+            DisclosureGroup("Voice keywords",isExpanded:$showKeywords) {
+                WordEditor(prefs:prefs).padding(.top,6)
             }
-            Toggle("Batch queued audio after Stop",isOn:Binding(get:{ !legacyBatches },set:{ legacyBatches = !$0 }))
-            if !prefs.timing.isEmpty {
-                Text(prefs.timing).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+            DisclosureGroup("Advanced",isExpanded:$showAdvanced) {
+                VStack(alignment:.leading,spacing:10) {
+                    HStack {
+                        Text("Recognition")
+                        Spacer()
+                        Picker("",selection:$balanced) {
+                            Text("Fast").tag(false)
+                            Text("Balanced").tag(true)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width:190)
+                    }
+                    Toggle("Batch queued audio after Stop",isOn:Binding(get:{ !legacyBatches },set:{ legacyBatches = !$0 }))
+                    if !prefs.timing.isEmpty {
+                        Text(prefs.timing).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+                    }
+                    VStack(alignment:.leading,spacing:8) {
+                        Label("ChatGPT desktop",systemImage:"text.bubble").font(.headline)
+                        Picker("Paste method",selection:$chatRoute) {
+                            Text("Edit menu").tag("menu")
+                            Text("⌘V").tag("keys")
+                            Text("Native").tag("native")
+                        }.pickerStyle(.segmented)
+                        Toggle("Allow ChatGPT to paste when the field is hidden",isOn:$chatContainer)
+                        Text("For “No focused control”, AXGroup or AXWebArea. Only the same active ChatGPT window can receive Paste. Check your cursor first. This can replace a selection or paste into another control. Avoid terminals and private fields.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+                    Toggle("Try native typing before Paste",isOn:$nativeFirst)
+                    Toggle("Always show copy bubble (disable typing and paste)",isOn:$review)
+                    Toggle("Reduce motion",isOn:$reduced)
+                    Toggle("Open at login",isOn:Binding(get:{ prefs.launch },set:{ _ in prefs.login?() }))
+                    DisclosureGroup("Smart formatting examples") {
+                        VStack(alignment:.leading,spacing:6) {
+                            Text("Task colon Fix login. Constraints colon Keep OAuth. Output format colon A diff.")
+                            Text("Current behavior colon Nothing happens. Expected behavior colon Paste once.")
+                            Text("Checklist colon First build then run tests.")
+                            Text("Bullet point Swift. Bullet point React.")
+                        }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
+                    if !prefs.accessReport.isEmpty {
+                        Text(prefs.accessReport).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    if !prefs.feedback.isEmpty { Text(prefs.feedback).font(.caption).foregroundStyle(.secondary) }
+                }.padding(.top,6)
             }
-            HStack {
-                Text("Text")
-                Spacer()
-                Picker("",selection:$formatMode) {
-                    Text("Smart").tag("smart")
-                    Text("Clean").tag("clean")
-                    Text("Verbatim").tag("verbatim")
-                }.labelsHidden().pickerStyle(.segmented).frame(width:260)
-            }
-            VStack(alignment:.leading,spacing:8) {
-                Label("ChatGPT desktop",systemImage:"text.bubble").font(.headline)
-                Picker("Paste method",selection:$chatRoute) {
-                    Text("Edit menu").tag("menu")
-                    Text("⌘V").tag("keys")
-                    Text("Native").tag("native")
-                }.pickerStyle(.segmented)
-                Toggle("Allow ChatGPT to paste when the field is hidden",isOn:$chatContainer)
-                Text("For “No focused control”, AXGroup or AXWebArea. Only the same active ChatGPT window can receive Paste. Check your cursor first. This can replace a selection or paste into another control. Avoid terminals and private fields.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
-            DisclosureGroup("Smart formatting examples") {
-                VStack(alignment:.leading,spacing:6) {
-                    Text("Task colon Fix login. Constraints colon Keep OAuth. Output format colon A diff.")
-                    Text("Current behavior colon Nothing happens. Expected behavior colon Paste once.")
-                    Text("Checklist colon First build then run tests.")
-                    Text("Bullet point Swift. Bullet point React.")
-                }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }
-            Toggle("Try native typing before Paste",isOn:$nativeFirst)
-            Toggle("Auto-paste everywhere (⌘V fallback)",isOn:$pasteEverywhere)
-            Text("When no field can be verified, posts ⌘V to the app that was focused when recording started. Unverified: it can replace a selection or land in the wrong control. Terminals, password apps and secure input are always refused.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false, vertical:true)
-            Toggle("Always show copy bubble (disable typing and paste)",isOn:$review)
-            Toggle("Reduce motion",isOn:$reduced)
-            Toggle("Open at login",isOn:Binding(get:{ prefs.launch },set:{ _ in prefs.login?() }))
-            if !prefs.feedback.isEmpty { Text(prefs.feedback).font(.caption).foregroundStyle(.secondary) }
             Divider()
             HStack {
                 Text(prefs.last.isEmpty ? "4 min per take   •   Press Esc to discard" : prefs.last)
