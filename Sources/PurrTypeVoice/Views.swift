@@ -52,6 +52,7 @@ struct Setup: View {
     @AppStorage("chatRoute") var chatRoute = "menu"
     @AppStorage("chatContainer") var chatContainer = false
     @AppStorage("nativeFirst") var nativeFirst = false
+    @AppStorage("pasteEverywhere") var pasteEverywhere = false
     @AppStorage("formatMode") var formatMode = "smart"
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
@@ -167,6 +168,9 @@ struct Setup: View {
                 }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Toggle("Try native typing before Paste",isOn:$nativeFirst)
+            Toggle("Auto-paste everywhere (⌘V fallback)",isOn:$pasteEverywhere)
+            Text("When no field can be verified, posts ⌘V to the app that was focused when recording started. Unverified: it can replace a selection or land in the wrong control. Terminals, password apps and secure input are always refused.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false, vertical:true)
             Toggle("Always show copy bubble (disable typing and paste)",isOn:$review)
             Toggle("Reduce motion",isOn:$reduced)
             Toggle("Open at login",isOn:Binding(get:{ prefs.launch },set:{ _ in prefs.login?() }))

@@ -218,3 +218,19 @@ for stop in [0,1,3839,3840,3850,9999,32000,64000] {
     precondition(output == signal)
 }
 print("Post-stop batching preserves every sample.")
+
+// Paste-everywhere fallback policy: every gate must pass, denylist shared.
+precondition(PastePolicy.blindPasteAllowed(enabled:true,secureInput:false,bundle:"com.apple.notes",isSelf:false,sameAppAsOrigin:true))
+precondition(PastePolicy.blindPasteAllowed(enabled:true,secureInput:false,bundle:"com.google.chrome",isSelf:false,sameAppAsOrigin:true))
+precondition(!PastePolicy.blindPasteAllowed(enabled:false,secureInput:false,bundle:"com.apple.notes",isSelf:false,sameAppAsOrigin:true))
+precondition(!PastePolicy.blindPasteAllowed(enabled:true,secureInput:true,bundle:"com.apple.notes",isSelf:false,sameAppAsOrigin:true))
+precondition(!PastePolicy.blindPasteAllowed(enabled:true,secureInput:false,bundle:"local.purrtype.mac",isSelf:true,sameAppAsOrigin:true))
+precondition(!PastePolicy.blindPasteAllowed(enabled:true,secureInput:false,bundle:"com.apple.notes",isSelf:false,sameAppAsOrigin:false))
+for bundle in ["com.apple.terminal","com.googlecode.iterm2","org.alacritty","com.onepassword.1password","com.bitwarden.desktop","com.microsoft.rdc.macos"] {
+    precondition(PastePolicy.excluded(bundle), "denylist missed \(bundle)")
+    precondition(!PastePolicy.blindPasteAllowed(enabled:true,secureInput:false,bundle:bundle,isSelf:false,sameAppAsOrigin:true))
+}
+for bundle in ["com.apple.notes","com.apple.mail","com.tinyspeck.slackft","com.openai.chat","org.mozilla.firefox"] {
+    precondition(!PastePolicy.excluded(bundle), "false denylist hit \(bundle)")
+}
+print("Paste-everywhere policy checks passed.")

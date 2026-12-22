@@ -89,6 +89,11 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
 - Formatting is deterministic, local, and millisecond-fast. No network, no
   model calls, no transcript logging.
 - Ambiguous words are preserved as dictated, never "corrected" by guessing.
+- Delivery safety: verified paste requires a recognized writable field;
+  the opt-in `pasteEverywhere` fallback posts ⌘V unverified and must keep
+  every gate (secure input, same-app-as-origin, click detection, modifier
+  release, denylist via `PastePolicy.excluded`). Never weaken the denylist
+  or label an unverified send as confirmed.
 
 ## Testing conventions
 

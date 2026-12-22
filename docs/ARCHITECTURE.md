@@ -134,6 +134,17 @@ over its dataset.
   read-back before claiming success.
 - No recognized target → copy bubble; the user clicks to copy. Unverified
   sends are labeled as such in the menu line.
+- Opt-in `pasteEverywhere` (`UserDefaults` key `pasteEverywhere`, Settings
+  toggle): when `Destination.focused()` returns nil, `Voice.complete` calls
+  `Destination.blindPaste(text, originPID:)` — stages the clipboard via
+  `ClipboardBackup`, waits for shortcut modifiers to release, re-checks
+  frontmost PID == originPID, click count unchanged, secure input off, and
+  `PastePolicy.blindPasteAllowed` (opt-in, not self, not denylisted via
+  `PastePolicy.excluded`), then posts ⌘V at `.cghidEventTap` and returns
+  `.sent` (always labeled unverified, route "⌘V unverified"). Focus loss,
+  review mode, interrupted/limited/incomplete/replayed/raw-fallback takes
+  never reach the fallback. The denylist is shared with verified focus so
+  the two cannot drift (a unit test once caught Microsoft RDC missing).
 - Focus loss, space switch, sleep, or Escape during a take cancels
   delivery; a new take invalidates older jobs via `SessionFlow` tokens.
 

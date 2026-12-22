@@ -67,9 +67,7 @@ struct Destination {
         reason = "Excluded app"
         guard let app = NSWorkspace.shared.frontmostApplication,
               let bundle = app.bundleIdentifier?.lowercased(), bundle != Bundle.main.bundleIdentifier?.lowercased(),
-              !["terminal","iterm","ghostty","warp","wezterm","alacritty","kitty","1password",
-                "bitwarden","keepass","passwords","keychain","dashlane","lastpass","protonpass",
-                "remotedesktop","screensharing"].contains(where:{ bundle.contains($0) })
+              !PastePolicy.excluded(bundle)
         else { return nil }
         let pid = app.processIdentifier
         let root = AXUIElementCreateApplication(pid)
@@ -214,6 +212,59 @@ struct Destination {
         return Destination(pid:pid, field:field, window:win, caret:range.location < 0 ? nil : range.location,
                            count:length, writable:supported, preferPaste:PastePolicy.preferPaste(bundle),
                            role:role, desktopChat:chat, containerOnly:containerOnly, clickCount:clicks)
+    }
+
+    // Opt-in paste-everywhere fallback: when no field can be verified, stage
+    // the clipboard and post Cmd-V to the frontmost app. Every gate is
+    // app-level (no field exists to re-verify), and the outcome is always
+    // reported as unverified .sent — never as a confirmed paste.
+    static func blindPaste(_ text:String, originPID:pid_t) async -> Delivery {
+        route = ""
+        dispatchedAt = nil
+        let changed = Delivery.bubble("Cursor changed")
+        guard !text.isEmpty, !Task.isCancelled else { return changed }
+        reason = "Post denied"
+        guard CGPreflightPostEventAccess(), !IsSecureEventInputEnabled() else { return .bubble(reason) }
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier == originPID,
+              let bundle = app.bundleIdentifier?.lowercased() else { return .bubble("Focus changed") }
+        reason = "Excluded app"
+        guard PastePolicy.blindPasteAllowed(enabled:true, secureInput:IsSecureEventInputEnabled(),
+                                            bundle:bundle,
+                                            isSelf:bundle == Bundle.main.bundleIdentifier?.lowercased(),
+                                            sameAppAsOrigin:true) else { return .bubble(reason) }
+        let startClicks = clicks
+        // Never generate Paste while the user's shortcut modifiers are held.
+        let modifiers: CGEventFlags = [.maskCommand,.maskAlternate,.maskControl,.maskShift]
+        for _ in 0..<12 {
+            guard !Task.isCancelled else { return changed }
+            if CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty { break }
+            try? await Task.sleep(nanoseconds:50_000_000)
+        }
+        guard CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty else {
+            return .bubble("Release shortcut")
+        }
+        guard let backup = ClipboardBackup() else { return .bubble("Clipboard unavailable") }
+        guard backup.stage(text) else { return .bubble("Clipboard busy") }
+        defer { backup.restore() }
+        do { try await Task.sleep(nanoseconds:65_000_000) } catch { return changed }
+        guard !Task.isCancelled,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == originPID,
+              clicks == startClicks,
+              backup.ready(text), !IsSecureEventInputEnabled(),
+              CGEventSource.flagsState(.hidSystemState).intersection(modifiers).isEmpty
+        else { return changed }
+        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false) else {
+            return .bubble("Paste unavailable")
+        }
+        route = "⌘V unverified"
+        markSent()
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.post(tap:.cghidEventTap)
+        up.post(tap:.cghidEventTap)
+        return .sent
     }
 
     private func sameField(_ other: Destination) -> Bool {

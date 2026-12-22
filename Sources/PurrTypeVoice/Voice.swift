@@ -511,7 +511,17 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard flow.advance(id,to:.delivering) else { return }
             Diagnostics.event("delivering","characters=\(text.count)")
             outcome = await target.deliver(text)
-        } else { outcome = .bubble(hint) }
+        }
+        // Opt-in paste-everywhere: no verifiable field, but the user asked for
+        // automatic paste anywhere. Same app as when recording started, no
+        // focus loss, and every safety gate inside blindPaste.
+        else if !focusLost, destination == nil, !defaults.bool(forKey:"review"),
+                defaults.bool(forKey:"pasteEverywhere"), let origin = originPID {
+            guard flow.advance(id,to:.delivering) else { return }
+            Diagnostics.event("delivering","characters=\(text.count) blind=true")
+            outcome = await Destination.blindPaste(text, originPID: origin)
+        }
+        else { outcome = .bubble(hint) }
         guard current == id, !Task.isCancelled else { return }
         retainResult(text)
         let route = pasteDetails(destination)

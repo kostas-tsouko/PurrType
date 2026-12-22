@@ -45,4 +45,20 @@ enum PastePolicy {
         guard observed else { return .sent }
         return native ? .typed : .pasted
     }
+
+    // Apps where even an opt-in blind paste is refused: terminals and
+    // credential/remote-control surfaces. Shared by verified focus and the
+    // paste-everywhere fallback so the denylist cannot drift apart.
+    static func excluded(_ bundle:String) -> Bool {
+        ["terminal","iterm","ghostty","warp","wezterm","alacritty","kitty","1password",
+         "bitwarden","keepass","passwords","keychain","dashlane","lastpass","protonpass",
+         "remotedesktop","microsoft.rdc","screensharing"].contains(where:{ bundle.contains($0) })
+    }
+
+    // The paste-everywhere fallback posts Cmd-V without a verified field.
+    // Every gate must pass; the result is always reported as unverified.
+    static func blindPasteAllowed(enabled:Bool, secureInput:Bool, bundle:String,
+                                  isSelf:Bool, sameAppAsOrigin:Bool) -> Bool {
+        enabled && !secureInput && !isSelf && sameAppAsOrigin && !excluded(bundle)
+    }
 }
