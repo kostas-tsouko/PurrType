@@ -76,9 +76,12 @@ delivered, shown in the bubble, and retained for recovery.
   (and/also/please/so/…) and ordinal markers (first/second/then/finally)
   are stripped and recorded as drops.
 - Grouping: consecutive same-section sentences merge; coordinate clauses
-  split on " and " only when both sides are verb/negation-initial;
-  labeled items are never split. Bug-report relabel: problem sentences
-  become `## Actual behavior` when an expected-behavior sentence exists.
+  split on " and " or on comma joins only when both sides are parallel
+  (comma splits require a verb or don't/do-not on the right and never
+  split self-corrections like "Fix X, no wait, fix Y"); labeled items are
+  never split. Only real "and" dividers are recorded as validator drops.
+  Bug-report relabel: problem sentences become `## Actual behavior` when
+  an expected-behavior sentence exists.
 - Activation: ≥2 distinct sections, OR one section with ≥2 items that are
   all marked (labeled, ordinal, or problem-cue). Otherwise nil → earlier
   paths or prose. Numeric ordinals must match item positions.

@@ -425,31 +425,68 @@ enum PromptStructure {
         return result
     }
 
-    // Splits coordinate clauses ("Find X and improve Y", "Don't A and don't B")
-    // only when both sides are parallel (verb- or negation-initial).
+    // Splits coordinate clauses on " and " or on comma joins, only when both
+    // sides are parallel. Comma splits are stricter on the right side (verb
+    // or don't/do-not, never a bare "not") and never split self-corrections
+    // ("Fix X, no wait, fix Y" stays one verbatim item). Only real "and"
+    // dividers are recorded as validator drops — commas are punctuation.
+    private static let correctionMarkers = try! NSRegularExpression(pattern:
+        #"(?i)\b(no wait|wait|sorry|actually|i mean)\b"#)
+
     private static func splitCoordinates(_ item: String) -> (parts: [String], droppedAnd: Bool) {
-        guard let regex = try? NSRegularExpression(pattern: #"(?i),?\s+and\s+"#) else { return ([item], false) }
+        guard let regex = try? NSRegularExpression(pattern: #"(?i),?\s+and\s+|,\s+"#) else { return ([item], false) }
         let ns = item as NSString
         let matches = regex.matches(in: item, range: NSRange(location: 0, length: ns.length))
         var parts: [String] = []
         var offset = 0
-        var dropped = false
+        var droppedAny = false
+        var droppedAnd = false
         for m in matches {
+            let divider = ns.substring(with: m.range)
+            let isAnd = divider.lowercased().contains("and")
             let left = ns.substring(with: NSRange(location: offset, length: m.range.location - offset))
             let right = ns.substring(from: NSMaxRange(m.range))
             let leftWord = firstWord(left)
             let rightWord = firstWord(right)
-            let parallel: (String) -> Bool = { word in
-                verbs.contains(word) || word.hasPrefix("don") || ["do","never","avoid","not","cannot","cant","wont"].contains(word)
+            let leftParallel = verbs.contains(leftWord) || leftWord.hasPrefix("don") ||
+                ["do","never","avoid","not","cannot","cant","wont"].contains(leftWord)
+            let rightParallel = isAnd
+                ? (verbs.contains(rightWord) || rightWord.hasPrefix("don") ||
+                   ["do","never","avoid","not","cannot","cant","wont"].contains(rightWord))
+                : (verbs.contains(rightWord) || rightWord.hasPrefix("don") || rightWord == "do")
+            var ok = leftParallel && rightParallel && !left.isEmpty && !right.isEmpty
+            if ok && !isAnd,
+               correctionMarkers.firstMatch(in: left, range: NSRange(location: 0, length: (left as NSString).length)) != nil {
+                ok = false
             }
-            guard parallel(leftWord) && parallel(rightWord), !left.isEmpty, !right.isEmpty else { continue }
+            guard ok else { continue }
             parts.append(left)
             offset = NSMaxRange(m.range)
-            dropped = true
+            droppedAny = true
+            if isAnd { droppedAnd = true }
         }
-        guard dropped else { return ([item], false) }
+        guard droppedAny else { return ([item], false) }
         parts.append(ns.substring(from: offset))
-        return (parts, true)
+        return (parts, droppedAnd)
+    }
+
+    // Capitalizes, trims stray trailing commas/colons from run-on dication
+    // (including before a final period: "time,." → "time."), and adds a
+    // terminal period when missing.
+    private static func polished(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        while let last = s.last {
+            if ",;:".contains(last) { s.removeLast(); continue }
+            if ".!?…".contains(last), let prev = s.dropLast().last, ",;:".contains(prev) {
+                s = String(s.dropLast(2)) + String(last)
+                continue
+            }
+            break
+        }
+        guard !s.isEmpty else { return s }
+        s = DictationFormat.capital(s)
+        if s.last.map({ !".?!…".contains($0) }) == true { s += "." }
+        return s
     }
 
     // MARK: Rendering
@@ -522,17 +559,12 @@ enum PromptStructure {
         var blocks: [String] = []
         for group in groups {
             guard let section = group.section else {
-                blocks.append(group.prose.map { sentence -> String in
-                    var p = DictationFormat.capital(sentence)
-                    if p.last.map({ !".?!…".contains($0) }) == true { p += "." }
-                    return p
-                }.joined(separator: " "))
+                blocks.append(group.prose.map { polished($0) }.joined(separator: " "))
                 continue
             }
             plan.adds.append(section.title)
             let rendered = group.items.map { item -> String in
-                var body = DictationFormat.capital(item.text.trimmingCharacters(in: .whitespaces))
-                if body.last.map({ !".?!…".contains($0) }) == true { body += "." }
+                let body = polished(item.text)
                 if section.checklist { return "- [ ] " + body }
                 if section.bullets { return "- " + body }
                 return body
