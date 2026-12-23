@@ -209,6 +209,11 @@ showcase time; until then both targets can live in this private repo.
 - User defaults domain `local.purrtype.mac` (`formatMode`, `voiceWords`,
   `engineMode`, `cloudConsent`, `developmentDiagnostics`, …). Diagnostics:
   `defaults write local.purrtype.mac developmentDiagnostics -bool YES`.
+- Privacy posture (decided Dec 2026, see PRIVACY.md): audio RAM-only never
+  disk; transcripts RAM + system clipboard; voice keywords stay plaintext
+  in UserDefaults (keep + disclose — user choice, low-sensitivity data,
+  FileVault recommended); API key in Keychain; diagnostics metrics-only,
+  exported only on explicit user action.
 - Mistral API key: login Keychain generic password (service
   `local.purrtype.mac`, account `mistral-api-key`), or env
   `MISTRAL_API_KEY` as development override. Inspect presence without
