@@ -97,7 +97,7 @@ enum PromptStructure {
     // MARK: Lexicons
 
     // Sentence-initial action verbs that mark an imperative task.
-    private static let verbs: Set<String> = [
+    static let verbs: Set<String> = [
         "fix","add","remove","update","check","test","run","build","deploy","investigate",
         "find","improve","review","refactor","implement","create","delete","rename","move",
         "change","make","ensure","use","write","read","open","close","send","call","handle",
@@ -182,23 +182,52 @@ enum PromptStructure {
     private static let subjectPronouns: Set<String> = ["i","we","you","they","he","she","it"]
 
     // Long run-ons are split at the earliest strong cue that leaves a real
-    // clause before it. Two passes: plain cue cuts first (legacy behavior —
-    // coordinate prefixes ending in "and" are rejected), then coordinate cuts
-    // ("… and <cue>") only when the plain pass found nothing. In a coordinate
-    // cut the connective rides along to the right piece, where classify()
-    // consumes and records it. Negation cues still never split after a
-    // subject pronoun ("…and i dont think…" is an opinion, not a constraint).
-    // Short sentences and cue-free text are returned untouched.
+    // clause before it. Three passes, in order: plain cue cuts (legacy
+    // behavior — coordinate prefixes ending in "and" are rejected), then
+    // coordinate cuts ("… and <cue>"), then imperative verb chains
+    // ("fix X and add Y and run Z"). Later passes run only when earlier ones
+    // found nothing. In coordinate and verb cuts the connective rides along
+    // to the right piece, where classify() consumes and records it. Negation
+    // cues still never split after a subject pronoun ("…and i dont think…"
+    // is an opinion, not a constraint). Short sentences and cue-free text
+    // are returned untouched.
     private static func splitRunOn(_ sentence: String) -> [String] {
         guard sentence.split(separator: " ").count > 14 else { return [sentence] }
-        for coordinate in [false, true] {
-            guard let cut = bestRunOnCut(in: sentence, coordinate: coordinate) else { continue }
+        let cuts = [bestRunOnCut(in: sentence, coordinate: false),
+                    bestRunOnCut(in: sentence, coordinate: true),
+                    bestVerbChainCut(in: sentence)]
+        for case let cut? in cuts {
             let before = String(sentence[..<cut]).trimmingCharacters(in: .whitespaces)
             let after = String(sentence[cut...]).trimmingCharacters(in: .whitespaces)
-            guard !before.isEmpty, !after.isEmpty else { return [sentence] }
+            guard !before.isEmpty, !after.isEmpty else { continue }
             return splitRunOn(before) + splitRunOn(after)
         }
         return [sentence]
+    }
+
+    // Imperative verb chains: "fix the login and add tests and run the build".
+    // Only cuts when the clause before the divider already starts with a
+    // verb, so opinions ("i like coffee and run every morning") stay prose.
+    // One alternation regex over the verb lexicon keeps long prompts fast.
+    private static let verbChainRegex = try! NSRegularExpression(pattern:
+        "(?i) and (?:" + verbs.sorted { $0.count > $1.count }.map {
+            NSRegularExpression.escapedPattern(for: $0)
+        }.joined(separator: "|") + ")(?=[\\s,.:;!?]|$)")
+
+    private static func bestVerbChainCut(in sentence: String) -> String.Index? {
+        let ns = sentence as NSString
+        let matches = verbChainRegex.matches(in: sentence, range: NSRange(location: 0, length: ns.length))
+        var best: String.Index?
+        for m in matches {
+            guard let r = Range(m.range, in: sentence) else { continue }
+            let prefix = sentence[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
+            let prefixWords = prefix.split(separator: " ")
+            let chainStart = prefixWords.first.map { verbs.contains($0.lowercased()) } == true
+            guard prefixWords.count >= 4 && chainStart else { continue }
+            let cut = sentence.index(after: r.lowerBound)
+            if best == nil || cut < best! { best = cut }
+        }
+        return best
     }
 
     private static func bestRunOnCut(in sentence: String, coordinate: Bool) -> String.Index? {
@@ -563,6 +592,9 @@ enum PromptStructure {
         var groups: [Group] = []
         for row in rows {
             let c = classify(row)
+            // Rows that begin with a connective are coordinate continuations
+            // produced by a chain split ("and don't …", "and add …").
+            let rowChained = connectives.contains(firstWord(row))
             guard let section = c.section else {
                 if let last = groups.last, last.section == nil {
                     groups[groups.count - 1].prose.append(row)
@@ -582,7 +614,7 @@ enum PromptStructure {
                                      continuation: c.continuation,
                                      labeled: c.labeled,
                                      problemCue: c.problemCue,
-                                     chained: parts.count > 1))
+                                     chained: parts.count > 1 || rowChained))
             }
             if let last = groups.last, last.section == section {
                 groups[groups.count - 1].items += expanded

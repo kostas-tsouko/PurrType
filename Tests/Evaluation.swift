@@ -203,6 +203,16 @@ let evalCases: [(category:String, input:String, expected:String)] = [
      "I need you to fix the login page.\n\n## Constraints\n\n- Don't change the backend.\n- Don't add new dependencies.\n- Make sure you write tests."),
     ("slop-chain","Don't change the API and don't add dependencies and don't touch the database and please don't rewrite everything",
      "## Constraints\n\n- Don't change the API.\n- Don't add dependencies.\n- Don't touch the database.\n- Don't rewrite everything."),
+    ("slop-enum","I have six monitors and three PCs and two consoles and a drum set and a guitar",
+     "I have:\n\n1. Six monitors\n2. Three PCs\n3. Two consoles\n4. A drum set\n5. A guitar"),
+    ("slop-enum","We need milk and eggs and bread and coffee and apples",
+     "We need:\n\n1. Milk\n2. Eggs\n3. Bread\n4. Coffee\n5. Apples"),
+    ("slop-verbs","Fix the login page and add tests and update the docs and run the build and deploy to staging and write the changelog",
+     "## Tasks\n\n1. Fix the login page.\n2. Add tests.\n3. Update the docs.\n4. Run the build.\n5. Deploy to staging.\n6. Write the changelog."),
+    ("slop-verbs","Review the pull request and check the tests and look at the build logs and tell me what is wrong",
+     "## Tasks\n\n1. Review the pull request.\n2. Check the tests.\n3. Look at the build logs.\n4. Tell me what is wrong."),
+    ("slop-prose","I like coffee in the morning and run every single day and lift weights on weekends",
+     "I like coffee in the morning and run every single day and lift weights on weekends"),
 ]
 
 var evalFailures = [String]()

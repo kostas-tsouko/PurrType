@@ -102,6 +102,35 @@ enum DictationFormat {
         return numbered(rows)
     }
 
+    // And-chain enumerations: "I have six monitors and three PCs and two
+    // consoles" → intro + numbered list. Conservative: requires an
+    // enumeration opener, the chain running to the end of the text, ≥3 short
+    // noun-phrase items, and no verb-initial items (verb chains belong to the
+    // semantic engine). "And" dividers are validator-safe via structuredDrops.
+    static func andChain(_ text: String) -> String? {
+        guard !unsafeSequence(text), !text.contains("\n") else { return nil }
+        let opener = try! NSRegularExpression(pattern:
+            #"(?i)\b(?:i|we)\s+(?:have|need|want|would like|got|'ve got|’ve got)\b"#)
+        let ns = text as NSString
+        guard let m = opener.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let intro = ns.substring(to: m.range.upperBound).trimmingCharacters(in: .whitespaces)
+        let chain = String(ns.substring(from: m.range.upperBound)).trimmingCharacters(in: .whitespaces)
+        guard !intro.isEmpty, !chain.isEmpty,
+              chain.range(of: #"[.!?]"#, options: .regularExpression) == nil else { return nil }
+        let parts = chain.replacingOccurrences(of: #"(?i)\s+and\s+"#, with: "\n", options: .regularExpression)
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        guard (3...8).contains(parts.count) else { return nil }
+        let badStart = #"(?i)^(?:or|and|but|except|not|then|which|who|so|because|though|while|when|where|with|without|instead|however|please|in fact)\b"#
+        guard parts.allSatisfy({ part in
+            !part.isEmpty && part.split(separator: " ").count <= 5 &&
+            part.range(of: #"[.!?;:]"#, options: .regularExpression) == nil &&
+            part.range(of: badStart, options: .regularExpression) == nil &&
+            !PromptStructure.verbs.contains(part.split(separator: " ").first.map { String($0).lowercased() } ?? "")
+        }) else { return nil }
+        return capital(intro) + ":\n\n" + numbered(parts)
+    }
+
     private static func list(_ text:String) -> String {
         if let (heading,rest) = preface(text) {
             let explicit = rest.range(of:#"(?i)^(?:first(?:ly)?|bullet point)\b"#,options:.regularExpression) != nil
@@ -259,6 +288,8 @@ enum DictationFormat {
         // Without "first", require two actual transitions, never just a single "then".
         if s.range(of:#"(?i)^(?:first|firstly|bullet point|then)\b"#,options:.regularExpression) == nil,
            let implicit = listCore("First, " + s, implicit:true) { return (implicit, FormatPlan()) }
+        // And-chain enumerations keep the bare-list style, before semantic sections.
+        if let chain = andChain(s) { return (chain, FormatPlan()) }
         if let semantic = PromptStructure.render(s) { return (semantic.text, semantic.plan) }
         return (body(s), FormatPlan())
     }
