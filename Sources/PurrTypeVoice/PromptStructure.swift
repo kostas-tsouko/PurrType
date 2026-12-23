@@ -162,11 +162,22 @@ enum PromptStructure {
     private static let runOnCues = [
         "what i want is to", "what i need is to", "what we want is to", "what we need is to",
         "at the end i want", "at the end i need", "at the end we want", "at the end we need",
-        "i want you to", "i need you to", "make sure you", "don't", "don’t", "do not",
+        "i want you to", "i need you to", "make sure you", "don't", "don’t", "do not", "dont",
         "i want an explanation", "i want a summary", "i want a list", "i want a table",
         "i want a report", "i want a breakdown", "i want an analysis", "i want the output",
-        "i need an explanation", "i need a summary", "i need the output"
+        "i need an explanation", "i need a summary", "i need the output",
+        // Ordinal markers almost always open a new item inside a run-on.
+        "the first issue is", "the second issue is", "the third issue is", "the fourth issue is",
+        "first issue is", "second issue is", "third issue is",
+        "the first problem is", "the second problem is",
+        "the first step is", "the second step is", "the third step is",
+        // Context openers that follow a role or goal inside a run-on.
+        "we have a", "we have an"
     ]
+    // Negation cues must not split after a subject pronoun: "…and i dont
+    // think…" is an opinion, not an imperative constraint.
+    private static let negationCues: Set<String> = ["don't","don’t","do not","dont"]
+    private static let subjectPronouns: Set<String> = ["i","we","you","they","he","she","it"]
 
     // Long run-ons are split at the earliest strong cue that leaves a real
     // clause before it. Coordinate continuations ("…and don't…") and
@@ -185,6 +196,11 @@ enum PromptStructure {
                 let prefix = sentence[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
                 let prefixWords = prefix.split(separator: " ")
                 let endsWithAnd = prefixWords.last.map { ["and","or"].contains($0.lowercased()) } == true
+                let pronounBefore = prefixWords.last.map { subjectPronouns.contains($0.lowercased()) } == true
+                if negationCues.contains(cue) && pronounBefore {
+                    searchStart = after
+                    continue
+                }
                 if boundaryOK && prefixWords.count >= 4 && !endsWithAnd {
                     if bestCut == nil || r.lowerBound < bestCut! { bestCut = r.lowerBound }
                     break
@@ -212,7 +228,7 @@ enum PromptStructure {
     private static let expectedCue = try! NSRegularExpression(pattern:
         #"(?i)^(?:at the end,?\s+)?(?:i|we)\s+(?:want|need|would like)\s+(?:an?\s+)?(?:explanation|summary|list|table|report|output|result|breakdown|analysis|review|feedback)\b"#)
     private static let constraintCue = try! NSRegularExpression(pattern:
-        #"(?i)^(make sure (?:you )?)?(don['’]t|do not|never|avoid|must not|should not|shouldn['’]t|cannot|can't|won't|without)\b"#)
+        #"(?i)^(make sure (?:you )?)?(don['’]t|dont|do not|never|avoid|must not|should not|shouldn['’]t|shouldnt|cannot|can't|cant|couldnt|wouldnt|won't|wont|without)\b"#)
     private static let expectedBehaviorCue = try! NSRegularExpression(pattern:
         #"(?i)^i expected (?:\w+ )?to\b"#)
     private static let mustNotCue = try! NSRegularExpression(pattern:

@@ -62,7 +62,11 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
    "Label colon" grammar) → list machinery (bare lists keep heading-free
    style) → `PromptStructure.render` (semantic sections) → `body()`.
 3. `PromptStructure`: `sentences()` splits on punctuation and splits long
-   run-ons (>14 words) at strong clause cues; `classify()` per sentence
+   run-ons (>14 words) at strong clause cues — including ordinal markers
+   ("the second issue is"), context openers ("we have a") and apostrophe-less
+   negations ("dont", matching what GrammarPolish will produce later).
+   Negation cues never split after a subject pronoun ("…and i dont think…"
+   is an opinion, not a constraint). `classify()` per sentence
    (label grammar → role → what-I-want → expected output → questions →
    constraints → context → imperative verbs → examples → expected behavior →
    problem lexicon). Activation requires ≥2 distinct sections, or one

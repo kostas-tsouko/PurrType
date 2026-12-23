@@ -150,7 +150,7 @@ let evalCases: [(category:String, input:String, expected:String)] = [
     ("run-on","I want you to act as a senior React developer. We have a checkout page that is really slow what I want is to investigate the performance find unnecessary renders and improve the loading time don't change the API and don't introduce dependencies At the end I want an explanation of what you changed and why.",
      "## Role\n\nAct as a senior React developer.\n\n## Context\n\nWe have a checkout page that is really slow.\n\n## Tasks\n\n1. Investigate the performance find unnecessary renders.\n2. Improve the loading time.\n\n## Constraints\n\n- Don't change the API.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
     ("run-on","i want you to act as a senior react developer we have a checkout page that is really slow",
-     "I want you to act as a senior react developer we have a checkout page that is really slow"),
+     "## Role\n\nAct as a senior react developer.\n\n## Context\n\nWe have a checkout page that is really slow."),
     ("run-on","Don't change the API and don't introduce dependencies I want an explanation of what you changed and why.",
      "## Constraints\n\n- Don't change the API.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
     ("comma-joins","I want you to act as a senior React developer. We have a checkout page that is really slow. What I want is to investigate the performance behind the slow components, improve the loading time,. Don't change the API, don't add new dependencies. At the end I want an explanation of what you changed and why.",
@@ -164,6 +164,15 @@ let evalCases: [(category:String, input:String, expected:String)] = [
      "I'm thinking we should wait and I've told the team"),
     ("grammar","the app crashes when i open settings and i expected it to open normally",
      "The app crashes when I open settings and I expected it to open normally"),
+    // Run-on structuring: ordinal cues, context openers and apostrophe-less
+    // negations split merged clauses into their proper sections.
+    ("run-on","okay so i want you to act as a senior react developer we have a checkout page that is really slow what i want is to investigate the performance find unnecessary renders and improve the loading time dont change the api and dont introduce dependencies at the end i want an explanation of what you changed and why",
+     "## Role\n\nAct as a senior react developer.\n\n## Context\n\nWe have a checkout page that is really slow.\n\n## Tasks\n\n1. Investigate the performance find unnecessary renders.\n2. Improve the loading time.\n\n## Constraints\n\n- Don't change the api.\n- Don't introduce dependencies.\n\n## Expected output\n\nI want an explanation of what you changed and why."),
+    ("run-on","i need you to fix the login page the first issue is that the button does not work the second issue is that the validation message is missing make sure you dont change the backend and dont add any new dependencies",
+     "I need you to fix the login page.\n\n## Issues\n\n1. The button does not work.\n2. The validation message is missing.\n\n## Constraints\n\n- Don't change the backend.\n- Don't add any new dependencies."),
+    // A negated opinion after a subject pronoun is not a constraint.
+    ("casual","i dont think we should deploy on friday because the team is tired",
+     "I don't think we should deploy on friday because the team is tired"),
 ]
 
 var evalFailures = [String]()
