@@ -347,3 +347,10 @@ precondition(!ContentCheck.protectedFactsIntact("act as a senior React developer
 precondition(ContentCheck.protectedFactsIntact("act as a senior React developer", "act as a senior React developer"))
 precondition(ContentCheck.protectedFactsIntact("I'm sure don't touch the API v2.5", "I'm sure don't touch the API v2.5"), "I-contractions are not names")
 print("Protected facts checks passed.")
+
+// ProseCleanup (production Clean mode) removes ähm/hm fillers too.
+let aehmClean = FinalText.prepare(raw: "Okay, so, ähm, the app keeps crashing", mode: "cleanup", vocabulary: Vocabulary([]))
+precondition(!aehmClean.text.contains("ähm"), "ähm filler must be removed in Clean mode")
+let hmClean = FinalText.prepare(raw: "um the button, hm, is broken", mode: "cleanup", vocabulary: Vocabulary([]))
+precondition(!hmClean.text.contains("hm,"), "hm filler must be removed in Clean mode")
+print("Ähm filler checks passed.")

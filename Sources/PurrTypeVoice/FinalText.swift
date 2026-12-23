@@ -96,14 +96,7 @@ struct FinalText {
         guard !output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
             return FinalText(raw:raw,text:raw,usedRaw:true,outcome:.rawFallback)
         }
-        #if PURRTYPE_FORMATTER_EVAL
-        let legacyPreserved = (mode != "smart-v4" || SmartV4.preserves(replaced, output, plan: plan)) &&
-            (mode != "smart-v3" || SmartV3.preserves(replaced, output, plan: plan)) &&
-            (mode != "smart-v2" || SmartV2.preserves(replaced, output, plan: plan))
-        #else
-        let legacyPreserved = true
-        #endif
-        guard legacyPreserved, LiteralText.preservesLiterals(replaced,output),
+        guard LiteralText.preservesLiterals(replaced,output),
               ContentCheck.preserves(replaced,output,plan:plan,cleanup:mode == "cleanup") else {
             return FinalText(raw:raw,text:raw,usedRaw:true,outcome:.rejectedByValidation)
         }

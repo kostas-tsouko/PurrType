@@ -302,9 +302,6 @@ enum DictationFormat {
         if mode == "verbatim" { return (input.trimmingCharacters(in:.whitespacesAndNewlines), FormatPlan()) }
         if mode == "cleanup" { return ProseCleanup.render(input) }
         #if PURRTYPE_FORMATTER_EVAL
-        if mode == "smart-v3" { return SmartV3.render(input) }
-        if mode == "smart-v4" { return SmartV4.render(input) }
-        if mode == "smart-v2" { return SmartV2.render(input) }
         var plan = FormatPlan()
         let text = LiteralText.transform(input,commands:mode.hasPrefix("smart")) { masked in
             var rendered = renderPlain(masked,mode:mode)
@@ -519,7 +516,7 @@ enum GrammarPolish {
 // punctuation, whitespace, and explicitly recognized hesitation cues.
 enum ProseCleanup {
     private static let fillers = try! NSRegularExpression(pattern:
-        #"(?i)(?<!\S)(?:um+|uh+|eh{2,}|oh{2,}|ah{2,}|erm+)(?=[,;…\s]|$)|(?:^|(?<=, ))you know(?=,\s+(?:can you|could you|please|i\b|we\b|it\b|the\b|this\b|that\b))|(?:^|(?<=, ))like(?=,\s+(?:can you|could you|please)\b)"#)
+        #"(?i)(?<!\S)(?:um+|uh+|ähm+|eh{2,}|oh{2,}|ah{2,}|erm+|hm+)(?=[,;…\s]|$)|(?:^|(?<=, ))you know(?=,\s+(?:can you|could you|please|i\b|we\b|it\b|the\b|this\b|that\b))|(?:^|(?<=, ))like(?=,\s+(?:can you|could you|please)\b)"#)
     private static let literalCue = try! NSRegularExpression(pattern:
         #"(?i)(?:\b(?:say|said|type|write|print|return|output|echo|repeat|spell|use|keep|word|literal|named|called|token|key|value|label|code|variable|with|is|as)\s+|\d+\s+)$"#)
     private static let restart = try! NSRegularExpression(pattern:
