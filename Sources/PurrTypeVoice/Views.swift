@@ -99,6 +99,8 @@ struct Setup: View {
     @AppStorage("pasteEverywhere") var pasteEverywhere = false
     @AppStorage("restoreClipboardAfterPaste") var restoreClipboard = false
     @AppStorage("formatMode") var formatMode = "cleanup"
+    @AppStorage("soundFeedback") var soundFeedback = true
+    @AppStorage("hasOnboarded") var hasOnboarded = false
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
     @State private var showKeywords = false
@@ -111,6 +113,7 @@ struct Setup: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
+                if !hasOnboarded { welcomeCard }
                 if prefs.loading || !prefs.modelReady {
                     Text(prefs.status).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -121,6 +124,7 @@ struct Setup: View {
                 else { readyLine }
                 shortcutCard
                 textModeRow
+                soundRow
                 engineCard
                 pasteEverywhereRow
                 Divider()
@@ -215,7 +219,50 @@ struct Setup: View {
         }
     }
 
+    // MARK: First-run onboarding
+
+    private var welcomeCard: some View {
+        SetupCard(tint: .purple, opacity: 0.10) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Welcome to PurrType", systemImage: "cat.fill").font(.headline)
+                Text("Three quick steps and you're dictating.")
+                    .font(.callout).foregroundStyle(.secondary)
+                onboardingStep(1, "Allow microphone access", done: prefs.microphone)
+                onboardingStep(2, "Enable auto-paste", done: autoPasteReady)
+                onboardingStep(3, "Click any text field and speak", done: false)
+                Button("Get started") { hasOnboarded = true }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .disabled(!prefs.microphone || !autoPasteReady)
+                if !prefs.microphone || !autoPasteReady {
+                    Text("Finish steps 1–2 below, then press Get started.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func onboardingStep(_ number: Int, _ text: String, done: Bool) -> some View {
+        HStack(spacing: 8) {
+            if done {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            } else {
+                Text("\(number)").font(.caption.bold()).foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .overlay(Circle().stroke(Color.secondary, lineWidth: 1))
+            }
+            Text(text).font(.callout)
+        }
+    }
+
     // MARK: Always-visible core controls
+
+    private var soundRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Sound feedback", isOn: $soundFeedback).font(.callout)
+            Text("Short chimes when recording starts and stops, so you know without looking.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     private var shortcutCard: some View {
         SetupCard(tint: .purple, opacity: 0.10) {

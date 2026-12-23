@@ -96,6 +96,10 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         setup.contentViewController = NSHostingController(rootView:Setup(prefs:prefs))
         setup.setContentSize(NSSize(width:480,height:660))
         setup.center()
+        if !defaults.bool(forKey: "hasOnboarded") {
+            // First run: open the setup window so onboarding is unmissable.
+            DispatchQueue.main.async { [weak self] in self?.settings() }
+        }
         prefs.changed = { [weak self] in self?.configure() }
         prefs.retry = { [weak self] in self?.load() }
         prefs.voice = { [weak self] in self?.permission() }
@@ -517,7 +521,12 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         clearRecovery()
         let input: Microphone
         do { input = try Microphone() }
-        catch { prefs.feedback = error.localizedDescription; settings(); return }
+        catch {
+            Diagnostics.event("error","micUnavailable")
+            flash("Mic unavailable — opening Settings to fix")
+            settings()
+            return
+        }
         let id = UUID()
         guard flow.begin(id) else { input.stop(); return }
         interrupted = false
@@ -547,6 +556,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         focusLost = false
         startEntrance()
         position(panel)
+        SoundFeedback.play(.start)
         keys.escape(true)
         updateMenuBarIcon()
         timer = Timer.scheduledTimer(timeInterval:1.0/25,target:self,selector:#selector(tick),userInfo:nil,repeats:true)
@@ -595,7 +605,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
                 discard()
                 Diagnostics.event("failed","partialCharacters=\(partial.count)")
                 prefs.feedback = failure?.reason ?? error.localizedDescription
-                prefs.last = "Transcription failed · " + prefs.feedback
+                prefs.last = "Couldn't transcribe that — please try again"
                 if partial.isEmpty {
                     if wasLearning { prefs.wordHint = "Could not recognize keyword. Try again." }
                     flash("Check dictation")
@@ -661,6 +671,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         hold = false
         mic = nil
         input.stop()
+        SoundFeedback.play(.stop)
         Diagnostics.event("draining","duration=\(now-island.start) frames=\(input.reading.count) interrupted=\(interrupted)")
         updateMenuBarIcon()
         island.thinking = true
@@ -708,7 +719,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         let mode = DictationFormat.activeMode(defaults.string(forKey:"formatMode"))
         guard !output.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
             endSession()
-            prefs.last = interrupted ? "Microphone interrupted" : "No speech detected"
+            prefs.last = interrupted ? "Microphone interrupted — try again" : "Didn't hear anything — try again"
             flash(interrupted ? "Check microphone" : "No speech")
             return
         }
