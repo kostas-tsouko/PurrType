@@ -40,6 +40,17 @@ func testEngineRouter() {
                  "auto without key never offers cloud")
     // MemoryLevel ordering drives the pressure >= .warning checks.
     precondition(MemoryLevel.normal < .warning && MemoryLevel.warning < .critical, "pressure ordering")
+    // pcmS16LE: scale, little-endian byte order, clamping.
+    let silence = pcmS16LE([0, 0, 0])
+    precondition(silence.count == 6 && silence.allSatisfy { $0 == 0 }, "silence encodes as zero bytes")
+    let full = pcmS16LE([1.0])
+    precondition(full.count == 2 && full[0] == 0xFF && full[1] == 0x7F, "1.0 -> 32767 little-endian")
+    let neg = pcmS16LE([-1.0])
+    precondition(neg.count == 2 && neg[0] == 0x01 && neg[1] == 0x80, "-1.0 -> -32767 little-endian")
+    precondition(pcmS16LE([2.0, -2.0]) == full + neg, "out-of-range samples clamp")
+    // Realtime URL carries the model in the query string.
+    precondition(CloudConfig.realtimeURL()?.absoluteString.contains("model=" + CloudConfig.realtimeModel) == true,
+                 "realtime URL carries the model")
     print("Engine router checks passed.")
 }
 

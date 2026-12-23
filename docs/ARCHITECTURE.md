@@ -201,9 +201,16 @@ over its dataset.
   with a Settings feedback note. Auto mode keeps the model loaded until the
   real cloud engine lands (the stub always fails, so unloading would force a
   reload per take).
-- `CloudSpeech.dictate` is a stub that throws before consuming the stream.
-  INVARIANT: `AudioFeed` is single-consumer — the cloud engine must fail
-  before first read, or tee the stream into a replay buffer first. The real
-  implementation targets `CloudConfig.realtimeEndpoint`
-  (`voxtral-mini-transcribe-realtime-3-1`, WebSocket, 16 kHz PCM via the same
-  `Mono16k` resampler).
+- `CloudSpeech.dictate` implements the realtime WebSocket protocol (verified
+  against the live API, December 2026): TEXT frames only — the server ignores
+  binary frames; `session.update` carries `audio_format` pcm_s16le at 16 kHz,
+  `target_streaming_delay_ms` = the local delay (240/480) and `context_bias`
+  = vocabulary written forms; audio goes out as `input_audio.append` base64
+  pcm_s16le in 100 ms buckets; `input_audio.end` yields `transcription.done`
+  whose `text` is the transcript of record (deltas are append-only).
+- Fallback: `AudioFeed` is single-consumer, so every cloud failure throws
+  `CloudFailure` with the buffered 16 kHz samples; Voice replays them through
+  `Speech.dictateBuffered` (same `DictationStream` pipeline). Failures before
+  the first chunk carry nil and fall back via the untouched stream.
+- Measured (docs/PERFORMANCE.md): cloud post-stop 0.22–0.27 s on 4.5–26 s
+  clips vs local ~1.3 s floor; connect 0.6–1.1 s overlaps the user's speech.

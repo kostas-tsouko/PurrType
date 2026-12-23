@@ -113,20 +113,33 @@ enum CloudConfig {
 
     static var isConfigured: Bool { apiKey != nil }
 
-    // Voxtral 3.1 realtime streaming (public preview, December 2026).
+    // Voxtral 3.1 realtime streaming over WebSocket (verified against the
+    // live API, December 2026). Model goes in the query string.
     static let realtimeModel = "voxtral-mini-transcribe-realtime-3-1"
     static let realtimeEndpoint = "wss://api.mistral.ai/v1/audio/transcriptions/realtime"
+
+    static func realtimeURL() -> URL? {
+        URL(string: realtimeEndpoint + "?model=" + realtimeModel)
+    }
 }
 
-enum CloudError: LocalizedError, Sendable {
-    case missingAPIKey, notImplemented, unreachable, rejected(String)
+// Every cloud failure carries the 16 kHz mono samples consumed before the
+// failure, so Voice can replay them through the on-device engine. nil means
+// the microphone stream was never touched and can still be read directly.
+struct CloudFailure: Error {
+    let reason: String
+    let replaySamples: [Float]?
+}
 
-    var errorDescription: String? {
-        switch self {
-        case .missingAPIKey: return "Set MISTRAL_API_KEY in the app's environment."
-        case .notImplemented: return "Cloud engine is not implemented yet (skeleton)."
-        case .unreachable: return "Could not reach the Mistral API. Check the network."
-        case .rejected(let reason): return "Mistral API rejected the request: \(reason)"
-        }
+/// Float samples (-1...1) to little-endian signed 16-bit PCM (pcm_s16le).
+/// Out-of-range samples clamp. Pure and unit tested.
+func pcmS16LE(_ samples: [Float]) -> Data {
+    var data = Data(capacity: samples.count * 2)
+    for sample in samples {
+        let clamped = max(-1.0, min(1.0, sample))
+        let value = UInt16(bitPattern: Int16((clamped * 32767.0).rounded()))
+        data.append(UInt8(value & 0xFF))
+        data.append(UInt8((value >> 8) & 0xFF))
     }
+    return data
 }

@@ -445,6 +445,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timer = Timer.scheduledTimer(timeInterval:1.0/25,target:self,selector:#selector(tick),userInfo:nil,repeats:true)
         if let timer { RunLoop.main.add(timer,forMode:.common) }
         let delay = defaults.bool(forKey:"balanced") ? 480 : 240
+        let contextBias = prefs.words.map { $0.written }.filter { !$0.isEmpty }
         let stream = input.stream
         let captureEnd = input.captureEnd
         let batchTail = !defaults.bool(forKey:"legacyBatches")
@@ -455,11 +456,12 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let output: Transcription
                 if engine == .cloud {
                     do {
-                        output = try await cloud.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
-                    } catch {
-                        // Automatic fallback. CloudSpeech fails before consuming
-                        // the stream, so the on-device engine can still read it.
-                        Diagnostics.event("engine","cloudFailed=\(error.localizedDescription) fallback=local")
+                        output = try await cloud.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail,contextBias:contextBias)
+                    } catch let failure as CloudFailure {
+                        // Automatic fallback. When the cloud engine consumed
+                        // audio, replay its buffered 16 kHz samples through the
+                        // on-device engine; otherwise the stream is untouched.
+                        Diagnostics.event("engine","cloudFailed=\(failure.reason) replaySamples=\(failure.replaySamples?.count ?? 0)")
                         sessionNote = "Cloud unavailable · used on-device Voxtral"
                         if !(await speech.isLoaded) {
                             try await speech.load()
@@ -467,7 +469,11 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             prefs.modelReady = true
                             prefs.status = "Ready for dictation"
                         }
-                        output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
+                        if let samples = failure.replaySamples, !samples.isEmpty {
+                            output = try await speech.dictateBuffered(samples,delay:delay)
+                        } else {
+                            output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
+                        }
                     }
                 } else {
                     output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)

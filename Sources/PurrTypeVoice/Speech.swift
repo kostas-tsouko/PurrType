@@ -44,6 +44,24 @@ actor Speech {
         warm.finish()
     }
 
+    // Replay already-resampled 16 kHz samples (cloud fallback) through the
+    // same DictationStream pipeline as a live take.
+    func dictateBuffered(_ samples: [Float], delay: Int) async throws -> Transcription {
+        guard let model else { throw CaptureFailure.model }
+        try Task.checkCancellation()
+        let decoder = DictationStream {
+            model.makeStreamSession(maxTokens: DictationStream.maxTokens, transcriptionDelayMs: delay)
+        }
+        var index = 0
+        while index < samples.count {
+            try Task.checkCancellation()
+            let end = min(index + 3840, samples.count)
+            try decoder.append(Array(samples[index..<end]))
+            index = end
+        }
+        return try decoder.finish(flushed: [], expectedFrames: samples.count)
+    }
+
     func dictate(_ stream: AudioFeed, rate: Double, delay: Int, captureEnd:CaptureEnd, batchTail:Bool) async throws -> Transcription {
         guard let model else { throw CaptureFailure.model }
         try Task.checkCancellation()
