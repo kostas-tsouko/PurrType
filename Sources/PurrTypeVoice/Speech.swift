@@ -27,6 +27,14 @@ actor Speech {
         }
     }
 
+    var isLoaded: Bool { model != nil }
+
+    // Explicit cloud mode frees the on-device model (~3 GB). A later local
+    // take reloads on demand through load(). Weights are released by ARC.
+    func unload() {
+        model = nil
+    }
+
     func prime() {
         guard let model else { return }
         // Pay the first Metal dispatch overhead before the user presses Record.

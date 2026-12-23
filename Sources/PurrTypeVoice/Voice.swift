@@ -18,6 +18,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let prefs = Preferences()
     private let keys = Keys()
     private let speech = Speech()
+    private let cloud = CloudSpeech()
+    private let pressure = MemoryPressureMonitor()
     private let defaults = UserDefaults.standard
     private let bar = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     private let setup = NSWindow(contentRect:NSMakeRect(0,0,460,590),styleMask:[.titled,.closable],backing:.buffered,defer:false)
@@ -33,6 +35,10 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pasteTestJob: Task<Void,Never>?
     private var flow = SessionFlow()
     private var current: UUID? { flow.id }
+    private var sessionEngine: EngineChoice = .local
+    private var sessionNote = ""
+    private var pendingCloudOffer = false
+    private var cloudOfferShown = false
     private var destination: Destination?
     private var screen: NSScreen?
     private var stopped: Double?
@@ -103,7 +109,10 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let watcher = Timer(timeInterval:1,target:self,selector:#selector(refreshVisiblePermissions),userInfo:nil,repeats:true)
         permissionTimer = watcher
         RunLoop.main.add(watcher,forMode:.common)
+        pressure.onChange = { [weak self] level in self?.pressureChanged(level) }
+        pressure.start()
         load()
+        maybeOfferCloud()
     }
 
     private func refresh() {
@@ -116,6 +125,9 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if prefs.accessReport != report { prefs.accessReport = report }
         prefs.microphone = AVCaptureDevice.authorizationStatus(for:.audio) == .authorized
         prefs.launch = SMAppService.mainApp.status == .enabled
+        prefs.memoryPressure = pressure.level.label
+        prefs.cloudReady = CloudConfig.isConfigured
+        prefs.cloudConsent = CloudConsent.stored().rawValue
     }
     @objc private func refreshVisiblePermissions() {
         guard setup.isVisible else { return }
@@ -148,7 +160,59 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keys.configure(prefs.alternate)
         prefs.shortcutOK = keys.available
         bar.button?.toolTip = "PurrType  " + prefs.shortcut
+        applyEngineMode()
     }
+    // MARK: Transcription engine routing (local / auto / cloud skeleton)
+
+    private func applyEngineMode() {
+        let mode = EngineMode.stored()
+        if mode == .cloud && CloudConfig.isConfigured {
+            // Explicit cloud mode keeps the on-device model unloaded (~3 GB
+            // free). A failed cloud take reloads it on demand before falling back.
+            Task { await speech.unload() }
+            prefs.modelReady = false
+            prefs.cloudActive = true
+            prefs.status = "Cloud transcription (Voxtral 3.1) · on-device model unloaded"
+        } else {
+            prefs.cloudActive = false
+            if mode == .cloud {
+                prefs.feedback = "Cloud mode needs MISTRAL_API_KEY in the app environment · using on-device Voxtral"
+            }
+            load()
+        }
+    }
+
+    private func pressureChanged(_ level: MemoryLevel) {
+        prefs.memoryPressure = level.label
+        if level == .normal { cloudOfferShown = false; return }
+        maybeOfferCloud()
+    }
+
+    // Auto mode consent: at most one offer per low-memory episode, only while
+    // idle, only when cloud is actually configured. "Keep On-Device" is the
+    // default button — the privacy-preserving choice.
+    private func maybeOfferCloud() {
+        guard EngineMode.stored() == .auto,
+              CloudConsent.stored() == .undecided,
+              CloudConfig.isConfigured,
+              pressure.level >= .warning,
+              current == nil, pending.isEmpty, pasteTestJob == nil,
+              !cloudOfferShown, !setup.isVisible else { return }
+        cloudOfferShown = true
+        let alert = NSAlert()
+        alert.messageText = "Memory is low — try cloud transcription?"
+        alert.informativeText = "PurrType normally transcribes on this Mac. Cloud mode streams your audio to Mistral Voxtral 3.1 and frees about 3 GB of memory. Audio leaves this Mac while cloud mode is used. You can change this anytime in Settings."
+        alert.addButton(withTitle: "Keep On-Device")
+        alert.addButton(withTitle: "Use Cloud")
+        alert.addButton(withTitle: "Don't Ask Again")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: CloudConsent.declined.store()
+        case .alertSecondButtonReturn: CloudConsent.accepted.store()
+        default: CloudConsent.neverAsk.store()
+        }
+        refresh()
+    }
+
     private func login() {
         do {
             if prefs.launch { try SMAppService.mainApp.unregister() }
@@ -172,6 +236,12 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func load() {
         guard !prefs.loading, !prefs.modelReady else { return }
+        // Explicit cloud mode keeps the on-device model unloaded.
+        if EngineMode.stored() == .cloud && CloudConfig.isConfigured {
+            prefs.cloudActive = true
+            prefs.status = "Cloud transcription (Voxtral 3.1) · on-device model unloaded"
+            return
+        }
         prefs.loading = true
         prefs.status = "Loading Voxtral from cache. First download is about 3.15 GB."
         Task {
@@ -207,6 +277,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             i.isEnabled = enabled
         }
         item("PurrType    " + prefs.shortcut,nil,false)
+        if prefs.cloudActive { item("Cloud · Voxtral 3.1",nil,false) }
         if pasteTestJob != nil {
             item("Cancel paste test",#selector(discard))
         } else if current != nil {
@@ -325,7 +396,13 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pasteTestJob = nil
         guard pending.isEmpty else { position(review); return }
         screen = NSScreen.main
-        guard prefs.modelReady else { flash("Model loading…"); settings(); return }
+        let decision = EngineRouter.decide(mode: EngineMode.stored(), consent: CloudConsent.stored(),
+                                           pressure: pressure.level, cloudReady: CloudConfig.isConfigured)
+        sessionEngine = decision.engine
+        sessionNote = decision.note ?? ""
+        pendingCloudOffer = decision.askAboutCloud
+        Diagnostics.event("engine","mode=\(EngineMode.stored().rawValue) pressure=\(pressure.level.label) choice=\(sessionEngine)")
+        guard prefs.modelReady || sessionEngine == .cloud else { flash("Model loading…"); settings(); return }
         refresh()
         guard prefs.microphone else { settings(); permission(); return }
         resetUI()
@@ -372,9 +449,29 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let captureEnd = input.captureEnd
         let batchTail = !defaults.bool(forKey:"legacyBatches")
         let rate = input.rate
+        let engine = sessionEngine
         job = Task(priority:.userInitiated) {
             do {
-                let output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
+                let output: Transcription
+                if engine == .cloud {
+                    do {
+                        output = try await cloud.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
+                    } catch {
+                        // Automatic fallback. CloudSpeech fails before consuming
+                        // the stream, so the on-device engine can still read it.
+                        Diagnostics.event("engine","cloudFailed=\(error.localizedDescription) fallback=local")
+                        sessionNote = "Cloud unavailable · used on-device Voxtral"
+                        if !(await speech.isLoaded) {
+                            try await speech.load()
+                            await speech.prime()
+                            prefs.modelReady = true
+                            prefs.status = "Ready for dictation"
+                        }
+                        output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
+                    }
+                } else {
+                    output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
+                }
                 guard current == id else { return }
                 await complete(output)
             } catch {
@@ -534,6 +631,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         retainResult(text)
         let route = pasteDetails(destination)
         endSession()
+        if !sessionNote.isEmpty { prefs.feedback = sessionNote; sessionNote = "" }
+        if pendingCloudOffer { pendingCloudOffer = false; maybeOfferCloud() }
         let elapsed = now-end
         let request = Destination.dispatchedAt
         let timing = String(format:"Speech %.2f s (final pass %.2f s) · Format %.0f ms",
@@ -672,6 +771,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationWillTerminate(_ note: Notification) {
         discard()
+        pressure.stop()
         permissionTimer?.invalidate()
         permissionTimer = nil
         keys.stop()

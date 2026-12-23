@@ -43,6 +43,13 @@ final class Preferences: ObservableObject {
     var test: (() -> Void)?
     var login: (() -> Void)?
     @Published var launch = false
+    @Published var engineMode = EngineMode.stored().rawValue {
+        didSet { UserDefaults.standard.set(engineMode,forKey:EngineMode.defaultsKey); changed?() }
+    }
+    @Published var memoryPressure = "normal"
+    @Published var cloudReady = false
+    @Published var cloudActive = false
+    @Published var cloudConsent = CloudConsent.stored().rawValue
 }
 
 // Consistent card container used across the setup window.
@@ -107,6 +114,7 @@ struct Setup: View {
                 else { readyLine }
                 shortcutCard
                 textModeRow
+                engineCard
                 pasteEverywhereRow
                 Divider()
                 DisclosureGroup("Voice keywords", isExpanded: $showKeywords) {
@@ -129,12 +137,14 @@ struct Setup: View {
             Image(systemName: "cat.fill").font(.system(size: 34)).foregroundStyle(.purple)
             VStack(alignment: .leading, spacing: 2) {
                 Text("PurrType").font(.title2.bold())
-                Text("Voxtral dictation · private · on this Mac")
+                Text(prefs.cloudActive ? "Voxtral 3.1 cloud · audio leaves this Mac" : "Voxtral dictation · private · on this Mac")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if prefs.loading {
                 ProgressView().controlSize(.small)
+            } else if prefs.cloudActive {
+                StatusPill(text: "Cloud", systemImage: "cloud.fill", color: .blue)
             } else if !prefs.modelReady {
                 Button("Retry") { prefs.retry?() }.controlSize(.small)
             } else if prefs.microphone && autoPasteReady {
@@ -236,6 +246,51 @@ struct Setup: View {
             }
             Text("Smart structures prompts · Clean tidies up · Verbatim keeps every word")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Transcription engine (local / auto / cloud skeleton)
+
+    private var engineCaption: String {
+        switch prefs.engineMode {
+        case "cloud": return "Streams audio to Mistral Voxtral 3.1 — needs MISTRAL_API_KEY in the app environment and internet. Audio leaves this Mac."
+        case "auto": return "On this Mac unless memory runs low — then asks once whether cloud is OK."
+        default: return "Voxtral runs on this Mac — private, offline, free."
+        }
+    }
+
+    private var consentLabel: String {
+        switch prefs.cloudConsent {
+        case "accepted": return "use cloud"
+        case "declined": return "keep on-device"
+        case "neverAsk": return "don't ask again"
+        default: return "not asked yet"
+        }
+    }
+
+    private var engineCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Transcription").font(.callout.weight(.semibold))
+                Spacer()
+                Picker("", selection: $prefs.engineMode) {
+                    Text("On this Mac").tag("local")
+                    Text("Auto").tag("auto")
+                    Text("Cloud 3.1").tag("cloud")
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 250)
+            }
+            Text(engineCaption)
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                Label("Memory \(prefs.memoryPressure)", systemImage: "memorystick")
+                Label(prefs.cloudReady ? "API key found" : "No API key", systemImage: "key")
+                    .foregroundStyle(prefs.cloudReady ? Color.secondary : Color.orange)
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            if prefs.engineMode == "auto" {
+                Text("Cloud answer: \(consentLabel)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

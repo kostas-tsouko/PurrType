@@ -8,8 +8,10 @@ change architecture, commands, or invariants.
 
 Native macOS menu-bar dictation app (Swift, SwiftUI + AppKit). Speech becomes
 text locally via Mistral Voxtral Mini 4B Realtime (4-bit) through MLX Audio
-Swift — no cloud, no audio leaves the Mac. Smart mode reformats raw
-transcripts into structured Markdown prompts for AI assistants.
+Swift — local by default, no audio leaves the Mac. An opt-in Mistral Cloud
+Voxtral 3.1 mode (skeleton, see "Engine routing" below) can stream audio to
+the Mistral API. Smart mode reformats raw transcripts into structured
+Markdown prompts for AI assistants.
 
 Target hardware: Apple Silicon with 8 GB RAM. Keep everything lightweight and
 deterministic. Do not add a second language model; formatting is rule-based
@@ -38,6 +40,9 @@ and runs in milliseconds.
 | --- | --- |
 | `Voice.swift` | App lifecycle, hotkeys, recording flow, `complete(_:)` — where transcript → `FinalText.prepare` → delivery happens |
 | `Speech.swift`, `Capture.swift`, `Packets.swift` | Voxtral streaming session, mic capture, 16 kHz resampling, audio packetizer |
+| `Engine.swift` | Engine modes (local/auto/cloud), consent state, pure `EngineRouter.decide` decision table, `CloudConfig` (env API key), `CloudError` — included in `test.sh` |
+| `MemoryPressure.swift` | macOS memory-pressure monitor (Dispatch source) driving Auto mode |
+| `CloudSpeech.swift` | Cloud engine stub — validates config, fails fast before consuming the stream |
 | `DictationStream.swift` | Feed/finalize logic, early-EOS detection, one bounded replay retry |
 | `SessionFlow.swift` | Session phases, `Diagnostics` (opt-in logging), `ClipboardGuard` |
 | `Clean.swift` | `clean()` hesitation removal + comma-anchored discourse markers ("you know", "I mean" — literal uses like "do you know" / "the guy you know" preserved), list machinery (`listCore`, `commaList`, `preface`), `sections()`, `DictationFormat.renderPlan` pipeline, `GrammarPolish` |
@@ -98,6 +103,38 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
    rawFallback) is logged via `Diagnostics` — counts and outcomes only,
    never transcript content.
 
+## Engine routing (local / auto / cloud skeleton)
+
+- Modes persist in UserDefaults `engineMode` (`local` default, `auto`,
+  `cloud`); the Auto consent answer persists in `cloudConsent`
+  (`undecided`/`accepted`/`declined`/`neverAsk`).
+- `EngineRouter.decide(mode:consent:pressure:cloudReady:)` (Engine.swift) is
+  the pure decision table, unit-tested in `Tests/EngineTests.swift`. Voice
+  applies it once per take in `begin()`.
+- Auto mode: on-device unless macOS memory pressure (MemoryPressure.swift
+  Dispatch source) reaches warning/critical. Then: consent `accepted` →
+  cloud take; `undecided` → local take plus a one-time NSAlert offer after
+  the take (or at launch/pressure change, only while idle, never over
+  Settings); `declined`/`neverAsk` → local, never asked again. The offer's
+  default button is "Keep On-Device"; it re-arms when pressure returns to
+  normal.
+- Cloud configuration: `MISTRAL_API_KEY` (or `PURRTYPE_MISTRAL_API_KEY`) in
+  the app's environment. Finder/Spotlight launches do not inherit a shell
+  environment — launch from a Terminal (`bash run.sh` inherits it) or set it
+  via launchctl. Settings shows whether a key was found.
+- Explicit `cloud` mode unloads the on-device model (~3 GB,
+  `Speech.unload()`); a failed cloud take reloads it on demand and falls back
+  automatically with a Settings feedback note.
+- `CloudSpeech.dictate` is a stub: it throws `CloudError.notImplemented`
+  (or `.missingAPIKey`) BEFORE consuming the audio stream. INVARIANT: the
+  cloud engine must fail before first read — `AudioFeed` is single-consumer,
+  so a mid-stream failure cannot fall back locally. The real WebSocket
+  implementation (Voxtral 3.1 realtime, `CloudConfig.realtimeEndpoint`) must
+  tee the stream into a replay buffer first.
+- Auto mode currently keeps the local model loaded (the stub always fails,
+  so unloading would force a reload per take). Unload-after-successful-
+  cloud-take lands with the real cloud engine.
+
 ## Invariants — do not break
 
 - Content words are never rewritten or dropped except recorded
@@ -112,6 +149,10 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
   (verb/negation-initial); labeled items keep the user's granularity.
 - Formatting is deterministic, local, and millisecond-fast. No network, no
   model calls, no transcript logging.
+- Engine routing never loses a dictation: cloud failure always falls back to
+  the on-device engine (reloading the model on demand if it was unloaded),
+  and the fallback is noted in Settings feedback. Cloud mode is always
+  opt-in and states plainly that audio leaves the Mac.
 - Ambiguous words are preserved as dictated, never "corrected" by guessing.
 - Grammar polish fixes only unambiguous mechanical slips; it never rewrites
   word choice, verb agreement or word order (that would need a model and
@@ -148,7 +189,7 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
 - Model cache: `~/.cache/huggingface/hub/models--mlx-community--Voxtral-Mini-4B-Realtime-2602-4bit`
   (~2.9 GB). Load 2–6 s; streaming ≈1.4× realtime on M1/8 GB.
 - User defaults domain `local.purrtype.mac` (`formatMode`, `voiceWords`,
-  `developmentDiagnostics`, …). Diagnostics:
+  `engineMode`, `cloudConsent`, `developmentDiagnostics`, …). Diagnostics:
   `defaults write local.purrtype.mac developmentDiagnostics -bool YES`.
 - Signing: ad-hoc signatures pin TCC grants (Accessibility, PostEvent,
   Microphone) to each build's cdhash — every rebuild orphans them. The

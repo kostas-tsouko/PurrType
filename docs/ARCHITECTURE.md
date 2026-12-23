@@ -163,6 +163,9 @@ over its dataset.
 - `Tests/ReliabilityTests.swift` — `MockStream` substitutes the MLX
   session to test packetizing, early EOS, replay, cancellation, session
   ordering, clipboard guard without audio hardware.
+- `Tests/EngineTests.swift` — the `EngineRouter.decide` decision table
+  (modes × consent × pressure × cloud readiness), pure logic, runs in both
+  test.sh branches.
 - Real-model checks: `say -o /tmp/x.aiff "text"` then transcribe via a
   temporary probe target (see git history `c885853` era notes) — remove
   the probe target and restore `Package.swift` afterwards.
@@ -175,3 +178,32 @@ over its dataset.
 - Validator is capped at 4M state pairs; typical walks stay near the
   diagonal (thousands of states).
 - Do not add model calls to the formatting path; do not log transcripts.
+
+## 6. Transcription engine routing (skeleton)
+
+- Modes: `local` (default), `auto`, `cloud` — UserDefaults `engineMode`;
+  Auto consent answer in `cloudConsent`
+  (`undecided`/`accepted`/`declined`/`neverAsk`).
+- `EngineRouter.decide(mode:consent:pressure:cloudReady:)` (Engine.swift)
+  is the pure, unit-tested decision table; `Voice.begin()` applies it once
+  per take and stores the choice for the job.
+- Auto mode reads macOS memory pressure via `MemoryPressureMonitor`
+  (Dispatch source, main actor). At warning/critical: consent `accepted` →
+  cloud take; `undecided` → local take + one-time NSAlert offer (only while
+  idle, never over Settings, default button "Keep On-Device"); declined or
+  neverAsk → local, never asked again. The offer re-arms when pressure
+  returns to normal.
+- Cloud config: `MISTRAL_API_KEY` / `PURRTYPE_MISTRAL_API_KEY` in the app
+  environment (`CloudConfig`). Finder launches do not inherit shell env —
+  launch from Terminal (`bash run.sh` inherits it) or via launchctl.
+- Explicit `cloud` mode unloads the on-device model (`Speech.unload()`, ~3 GB
+  freed); a failed cloud take reloads on demand and falls back automatically
+  with a Settings feedback note. Auto mode keeps the model loaded until the
+  real cloud engine lands (the stub always fails, so unloading would force a
+  reload per take).
+- `CloudSpeech.dictate` is a stub that throws before consuming the stream.
+  INVARIANT: `AudioFeed` is single-consumer — the cloud engine must fail
+  before first read, or tee the stream into a replay buffer first. The real
+  implementation targets `CloudConfig.realtimeEndpoint`
+  (`voxtral-mini-transcribe-realtime-3-1`, WebSocket, 16 kHz PCM via the same
+  `Mono16k` resampler).
