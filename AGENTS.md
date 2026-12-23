@@ -13,8 +13,10 @@ Voxtral 3.1 realtime mode (see "Engine routing" below) streams audio to the
 Mistral API. Clean mode removes confident hesitation fillers and tidies punctuation and paragraphs. Verbatim retains the transcript.
 
 Target hardware: Apple Silicon with 8 GB RAM. Keep everything lightweight and
-deterministic. Do not add a second language model; formatting is rule-based
-and runs in milliseconds.
+deterministic. Local cleanup is rule-based and runs in milliseconds; the one
+exception is the opt-in cloud AI polish (CloudPolisher.swift), which calls a
+Mistral text model only in cloud engine mode and is gated by local
+deterministic checks (slop band, coverage, literals, protected facts).
 
 ## Commands (from repo root)
 
@@ -23,18 +25,6 @@ and runs in milliseconds.
   Historical eval tests compile with `PURRTYPE_FORMATTER_EVAL`; the shipping
   cleanup tests also run without that flag. Tests are precondition-based; the first failure
   aborts with a message. All groups must print "passed".
-- `python3 -B Eval/prepare.py` and `python3 -B Eval/test_eval.py` — offline
-  synthetic formatter audit and harness tests. See `Eval/README.md` for
-  offline replay and optional paid Mistral comparisons. Never send real
-  dictations through the eval CLI.
-- `python3 -B Eval/extreme.py results-v2` — offline replay of the saved
-  20-case comparison of raw, Smart and Smart v2. The optional `--live` flag
-  sends synthetic inputs to Mistral and consumes API credits.
-- `python3 -B Eval/extreme.py --v3 results-v3` — offline replay of the
-  20 new raw vs Smart v2 vs Smart v3 cases. See `Eval/README.md` before
-  using the paid `--live` flag.
-- `python3 -B Eval/extreme.py --v4 results-v4` — replay the 20-case raw,
-  v2, v3 and v4 benchmark. The `--live` flag consumes API credits.
 - `bash run.sh` — runs tests, Release build, codesign, installs to
   `~/Applications/PurrType.app`, launches. The app must be quit first.
   Signs with the stable `PurrType Local Signing` Keychain identity when
@@ -59,7 +49,10 @@ and runs in milliseconds.
 | `SessionFlow.swift` | Session phases, `Diagnostics` (opt-in NSLog + always-on metrics-only ring buffer for reports), `ClipboardGuard` |
 | `DiagnosticsReport.swift` | Opt-in diagnostics report: system info, permissions, crash sentinel, MetricKit summaries, Desktop export — never transcript content |
 | `Clean.swift` | Production mode resolution, `ProseCleanup`, punctuation and paragraph rules; historical list/semantic helpers compile only for evals. |
-| `SmartV2.swift`, `SmartV3.swift`, `SmartV4.swift`, `PromptStructure.swift` | Historical experimental formatters gated by `PURRTYPE_FORMATTER_EVAL`; `FormatPlan` remains available to production for validation. |
+| `PromptStructure.swift` | Historical semantic formatter, gated by `PURRTYPE_FORMATTER_EVAL`; not used by shipping builds. |
+| `Sounds.swift` | Start/stop chimes via macOS system sounds; Settings toggle, default on |
+| `SlopScore.swift` | Local slop bands (normal/little/heavy) gating cloud polish; runs only in cloud mode |
+| `CloudPolisher.swift` | Opt-in cloud rewrite (mistral-small-latest) with coverage/literal/protected-facts gates |
 | `FinalText.swift` | Literal masking, final cleanup, strict content validation and raw fallback. |
 | `Vocabulary.swift`, `WordEditor.swift` | Voice keyword replacements (heard → written) |
 | `Destination.swift`, `PastePolicy.swift` | Focused-field detection, paste transport, safety policy |
@@ -67,7 +60,7 @@ and runs in milliseconds.
 
 Tests: `test.swift` (unit fixtures), `Tests/Formatting.swift` (end-to-end
 formatting + rejection checks), `Tests/ReliabilityTests.swift` (stream/flow
-mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
+mocks), `Tests/Evaluation.swift` (99 realistic dictations with stats runner).
 
 ## Formatting pipeline (Clean and Verbatim)
 
@@ -160,7 +153,11 @@ showcase time; until then both targets can live in this private repo.
   recognized filler cues can be removed in Clean mode.
 - Dictated content is data and never executed. No automatic prompt structure.
 - Formatting is deterministic, local, and millisecond-fast. No network, no
-  model calls, no transcript logging.
+  model calls, no transcript logging — except the explicit opt-in cloud AI
+  polish (cloud engine mode only), which sends the cleaned transcript to a
+  Mistral text model and accepts the rewrite only when local gates pass
+  (slop band, unique-word coverage, literal preservation, protected facts:
+  numbers, negations, names). Local mode never makes model calls.
 - Diagnostics never include dictated text or audio. The event ring buffer
   holds metrics only; reports are assembled locally and leave the Mac only
   on explicit user action (Export/Copy/Report issue in Settings → Advanced;
