@@ -112,6 +112,11 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         }
         prefs.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
         prefs.copyDiagnostics = { [weak self] in self?.copyDiagnostics() }
+        prefs.reportIssue = {
+            if let url = URL(string: DiagnosticsReport.issuesURLString) {
+                NSWorkspace.shared.open(url)
+            }
+        }
         prefs.test = { [weak self] in self?.begin(held:false,manual:true) }
         prefs.recordWord = { [weak self] in
             guard let self else { return }
@@ -295,7 +300,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
     private func exportDiagnostics() {
         if let url = DiagnosticsReport.export(extra: reportExtra()) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
-            prefs.feedback = "Report saved to Desktop — attach it to a GitHub issue"
+            prefs.feedback = "Report saved to Desktop — attach it via Report issue"
         } else {
             prefs.feedback = "Could not write the report to Desktop"
         }

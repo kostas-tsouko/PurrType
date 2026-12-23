@@ -177,7 +177,9 @@ showcase time; until then both targets can live in this private repo.
   model calls, no transcript logging.
 - Diagnostics never include dictated text or audio. The event ring buffer
   holds metrics only; reports are assembled locally and leave the Mac only
-  on explicit user action (Export/Copy in Settings → Advanced).
+  on explicit user action (Export/Copy/Report issue in Settings → Advanced;
+  Report issue opens `DiagnosticsReport.issuesURLString` so the user
+  attaches the exported file to a GitHub issue).
 - Engine routing never loses a dictation: cloud failure always falls back to
   the on-device engine — replaying the cloud engine's buffered 16 kHz samples
   via `Speech.dictateBuffered` when the stream was consumed, reloading the

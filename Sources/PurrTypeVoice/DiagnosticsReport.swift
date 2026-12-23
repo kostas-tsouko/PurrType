@@ -8,6 +8,10 @@ import AVFoundation
 // never dictated text, never audio. The report leaves the Mac only when
 // the user explicitly exports or copies it.
 enum DiagnosticsReport {
+    // Public issue tracker for user bug reports (activates for external
+    // users when the repository becomes public).
+    static let issuesURLString = "https://github.com/kostas-tsouko/PurrType/issues/new"
+
     static func supportDirectory() -> URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PurrType", isDirectory: true)

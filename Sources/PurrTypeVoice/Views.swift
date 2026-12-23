@@ -55,6 +55,7 @@ final class Preferences: ObservableObject {
     var clearKey: (() -> Void)?
     var exportDiagnostics: (() -> Void)?
     var copyDiagnostics: (() -> Void)?
+    var reportIssue: (() -> Void)?
 }
 
 // Consistent card container used across the setup window.
@@ -389,7 +390,10 @@ struct Setup: View {
                     HStack(spacing: 12) {
                         Button("Export report") { prefs.exportDiagnostics?() }.controlSize(.small)
                         Button("Copy report") { prefs.copyDiagnostics?() }.controlSize(.small)
+                        Button("Report issue") { prefs.reportIssue?() }.controlSize(.small)
                     }
+                    Text("To send it: Export report, then Report issue, and attach the file from your Desktop to the GitHub issue.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
