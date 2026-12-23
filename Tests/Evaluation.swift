@@ -188,6 +188,17 @@ let evalCases: [(category:String, input:String, expected:String)] = [
     ("stutter","the the the button","The button"),
     ("stutter","it it was really really good and and i i mean it",
      "It was really really good and I mean it"),
+
+    // Streamer-slop resilience (verified by hand 2026-12-23): casual rambling
+    // stays prose, self-corrections and content-word repetitions are preserved.
+    ("slop-prose","I don't want my room to feel like a studio.",
+     "I don't want my room to feel like a studio."),
+    ("slop-prose","Whenever I go to the computer, and I go turn on the stream, I want to be just like when I didn't stream.",
+     "Whenever I go to the computer, and I go turn on the stream, I want to be just like when I didn't stream."),
+    ("slop-prose","I need you to fix the login page no wait fix the signup page instead and also don't touch the backend",
+     "I need you to fix the login page no wait fix the signup page instead and also don't touch the backend"),
+    ("slop-prose","It's really really slow and it keeps keeps crashing every single time I open it",
+     "It's really really slow and it keeps keeps crashing every single time I open it"),
 ]
 
 var evalFailures = [String]()

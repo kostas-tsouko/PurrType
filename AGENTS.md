@@ -150,6 +150,20 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
   0.22–0.27 s vs local ~1.3 s floor; cloud connect 0.6–1.1 s overlaps the
   user's speech because the app connects when recording starts.
 
+## Known formatting limitations (probed 2026-12-23, slop-prompt tests)
+
+- Punctuation-free rambling stays unstructured: sentence splitting leans on
+  punctuation, so a long dictation with no periods is treated as one run-on
+  and gets no sections/lists. Real Voxtral transcripts usually carry
+  punctuation, so real-world impact is partial — but chaotic dictations
+  under-format. Candidate fix: clause-cue run-on splitting without
+  punctuation.
+- "And"-chain enumerations ("six monitors and three PCs and two consoles")
+  are not detected as lists.
+- Verified-preserved behaviors are locked in the eval dataset under
+  `slop-prose`: casual rambling stays prose, self-corrections ("no wait …
+  instead") and content-word repetitions ("keeps keeps") are never rewritten.
+
 ## Product tiers (decided 2026-12-23)
 
 One codebase, two builds. **Free target** (public repo at showcase time):
