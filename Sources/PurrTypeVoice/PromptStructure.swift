@@ -145,6 +145,19 @@ enum PromptStructure {
     // Leading discourse connectives consumed when a sentence is classified.
     private static let connectives: Set<String> = ["and","also","plus","so","okay","ok","well","now","anyway","anyways","please"]
 
+    // Imperative clause opener for short-chain splits: a verb or negation,
+    // skipping leading connectives that rode along from a chain split
+    // ("and don't …"). Opinions ("i like …") never qualify.
+    private static func startsImperative(_ prefix: String) -> Bool {
+        let words = prefix.lowercased().split(separator: " ").map { String($0) }
+        var index = 0
+        while index < words.count && connectives.contains(words[index]) { index += 1 }
+        guard index < words.count else { return false }
+        let word = words[index]
+        return verbs.contains(word) || word.hasPrefix("don") ||
+            ["do","never","avoid","cannot","cant","wont"].contains(word)
+    }
+
     private static let ordinalWords = ["first":1,"firstly":1,"second":2,"secondly":2,"third":3,"thirdly":3,
                                        "fourth":4,"fourthly":4,"fifth":5,"fifthly":5,"sixth":6,"sixthly":6]
     private static let continuationWords = ["after that","then","next","finally","lastly"]
@@ -192,7 +205,8 @@ enum PromptStructure {
     // is an opinion, not a constraint). Short sentences and cue-free text
     // are returned untouched.
     private static func splitRunOn(_ sentence: String) -> [String] {
-        guard sentence.split(separator: " ").count > 14 else { return [sentence] }
+        let wordCount = sentence.split(separator: " ").count
+        guard wordCount > 14 else { return splitShortChain(sentence) }
         let cuts = [bestRunOnCut(in: sentence, coordinate: false),
                     bestRunOnCut(in: sentence, coordinate: true),
                     bestVerbChainCut(in: sentence)]
@@ -205,6 +219,22 @@ enum PromptStructure {
         return [sentence]
     }
 
+    // Short sentences only split on imperative-parallel "and" chains
+    // ("Don't change the API and don't add dependencies"): the clause before
+    // the divider must open with a verb or negation, so opinions ("i like
+    // coffee and run every day") and casual speech stay prose. Long run-ons
+    // keep the three-pass behavior above.
+    private static func splitShortChain(_ sentence: String) -> [String] {
+        guard sentence.split(separator: " ").count >= 6 else { return [sentence] }
+        let cut = bestRunOnCut(in: sentence, coordinate: true, imperativePrefix: true)
+            ?? bestVerbChainCut(in: sentence, imperativePrefix: true)
+        guard let cut = cut else { return [sentence] }
+        let before = String(sentence[..<cut]).trimmingCharacters(in: .whitespaces)
+        let after = String(sentence[cut...]).trimmingCharacters(in: .whitespaces)
+        guard !before.isEmpty, !after.isEmpty else { return [sentence] }
+        return splitRunOn(before) + splitRunOn(after)
+    }
+
     // Imperative verb chains: "fix the login and add tests and run the build".
     // Only cuts when the clause before the divider already starts with a
     // verb, so opinions ("i like coffee and run every morning") stay prose.
@@ -214,7 +244,7 @@ enum PromptStructure {
             NSRegularExpression.escapedPattern(for: $0)
         }.joined(separator: "|") + ")(?=[\\s,.:;!?]|$)")
 
-    private static func bestVerbChainCut(in sentence: String) -> String.Index? {
+    private static func bestVerbChainCut(in sentence: String, imperativePrefix: Bool = false) -> String.Index? {
         let ns = sentence as NSString
         let matches = verbChainRegex.matches(in: sentence, range: NSRange(location: 0, length: ns.length))
         var best: String.Index?
@@ -222,7 +252,8 @@ enum PromptStructure {
             guard let r = Range(m.range, in: sentence) else { continue }
             let prefix = sentence[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
             let prefixWords = prefix.split(separator: " ")
-            let chainStart = prefixWords.first.map { verbs.contains($0.lowercased()) } == true
+            let chainStart = imperativePrefix ? startsImperative(prefix)
+                : prefixWords.first.map { verbs.contains($0.lowercased()) } == true
             guard prefixWords.count >= 4 && chainStart else { continue }
             let cut = sentence.index(after: r.lowerBound)
             if best == nil || cut < best! { best = cut }
@@ -230,7 +261,7 @@ enum PromptStructure {
         return best
     }
 
-    private static func bestRunOnCut(in sentence: String, coordinate: Bool) -> String.Index? {
+    private static func bestRunOnCut(in sentence: String, coordinate: Bool, imperativePrefix: Bool = false) -> String.Index? {
         var best: String.Index?
         for cue in runOnCues {
             let pattern = coordinate ? " and " + cue : " " + cue
@@ -245,6 +276,10 @@ enum PromptStructure {
                 let endsWithAnd = prefixWords.last.map { ["and","or"].contains($0.lowercased()) } == true
                 let pronounBefore = prefixWords.last.map { subjectPronouns.contains($0.lowercased()) } == true
                 if negationCues.contains(cue) && pronounBefore {
+                    searchStart = after
+                    continue
+                }
+                if imperativePrefix && !startsImperative(prefix) {
                     searchStart = after
                     continue
                 }
@@ -595,13 +630,22 @@ enum PromptStructure {
             // Rows that begin with a connective are coordinate continuations
             // produced by a chain split ("and don't …", "and add …").
             let rowChained = connectives.contains(firstWord(row))
-            guard let section = c.section else {
+            guard var section = c.section else {
                 if let last = groups.last, last.section == nil {
                     groups[groups.count - 1].prose.append(row)
                 } else {
                     groups.append(Group(section: nil, prose: [row]))
                 }
                 continue
+            }
+            // A connective-initial verb row inside a constraint chain
+            // ("don't X and make sure Y") elaborates the running constraint
+            // list, mirroring how splitCoordinates parts inherit their
+            // row's section. The reverse — a negation row inside a task
+            // chain — starts its own Constraints section.
+            if rowChained, section == .tasks,
+               let last = groups.last, last.section == .constraints {
+                section = .constraints
             }
             plan.drops += c.drops
             var expanded: [Item] = []

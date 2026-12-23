@@ -213,6 +213,20 @@ let evalCases: [(category:String, input:String, expected:String)] = [
      "## Tasks\n\n1. Review the pull request.\n2. Check the tests.\n3. Look at the build logs.\n4. Tell me what is wrong."),
     ("slop-prose","I like coffee in the morning and run every single day and lift weights on weekends",
      "I like coffee in the morning and run every single day and lift weights on weekends"),
+    ("slop-enum","I need a keyboard and a mouse and a guitar and honestly it's too much",
+     "I need:\n\n1. A keyboard\n2. A mouse\n3. A guitar\n\nHonestly it's too much"),
+    ("slop-prose","We have a monorepo and 200 packages and the build takes forever and I don't know why",
+     "We have a monorepo and 200 packages and the build takes forever and I don't know why"),
+    ("slop-chain","Don't change the API and make sure you write tests and don't add dependencies",
+     "## Constraints\n\n- Don't change the API.\n- Make sure you write tests.\n- Don't add dependencies."),
+    ("slop-chain","Don't change the API and don't add dependencies",
+     "## Constraints\n\n- Don't change the API.\n- Don't add dependencies."),
+    ("slop-chain","Fix the login page and don't change the backend",
+     "## Tasks\n\n1. Fix the login page.\n\n## Constraints\n\n- Don't change the backend."),
+    ("slop-verbs","Review the pull request and check the tests",
+     "## Tasks\n\n1. Review the pull request.\n2. Check the tests."),
+    ("slop-prose","I like coffee and run every day",
+     "I like coffee and run every day"),
 ]
 
 var evalFailures = [String]()

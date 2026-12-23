@@ -104,9 +104,11 @@ enum DictationFormat {
 
     // And-chain enumerations: "I have six monitors and three PCs and two
     // consoles" → intro + numbered list. Conservative: requires an
-    // enumeration opener, the chain running to the end of the text, ≥3 short
-    // noun-phrase items, and no verb-initial items (verb chains belong to the
-    // semantic engine). "And" dividers are validator-safe via structuredDrops.
+    // enumeration opener, ≥3 short noun-phrase items, and no verb-initial
+    // items (verb chains belong to the semantic engine). The chain stops at
+    // the first clause — trailing commentary ("…and honestly it's too
+    // much") stays prose after the list instead of becoming a list item.
+    // "And" dividers are validator-safe via structuredDrops.
     static func andChain(_ text: String) -> String? {
         guard !unsafeSequence(text), !text.contains("\n") else { return nil }
         let opener = try! NSRegularExpression(pattern:
@@ -117,9 +119,14 @@ enum DictationFormat {
         let chain = String(ns.substring(from: m.range.upperBound)).trimmingCharacters(in: .whitespaces)
         guard !intro.isEmpty, !chain.isEmpty,
               chain.range(of: #"[.!?]"#, options: .regularExpression) == nil else { return nil }
-        let parts = chain.replacingOccurrences(of: #"(?i)\s+and\s+"#, with: "\n", options: .regularExpression)
+        let rawParts = chain.replacingOccurrences(of: #"(?i)\s+and\s+"#, with: "\n", options: .regularExpression)
             .components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
+        // The enumeration ends at the first clause; everything from there
+        // on is commentary that keeps its original wording as prose.
+        let splitAt = rawParts.firstIndex { !isNounPhrase($0) } ?? rawParts.count
+        let parts = Array(rawParts[..<splitAt])
+        let remainder = splitAt < rawParts.count ? rawParts[splitAt...].joined(separator: " and ") : nil
         guard (3...8).contains(parts.count) else { return nil }
         let badStart = #"(?i)^(?:or|and|but|except|not|then|which|who|so|because|though|while|when|where|with|without|instead|however|please|in fact)\b"#
         guard parts.allSatisfy({ part in
@@ -128,7 +135,52 @@ enum DictationFormat {
             part.range(of: badStart, options: .regularExpression) == nil &&
             !PromptStructure.verbs.contains(part.split(separator: " ").first.map { String($0).lowercased() } ?? "")
         }) else { return nil }
-        return capital(intro) + ":\n\n" + numbered(parts)
+        var result = capital(intro) + ":\n\n" + numbered(parts)
+        if let remainder = remainder, !remainder.isEmpty {
+            result += "\n\n" + capital(remainder)
+        }
+        return result
+    }
+
+    // Noun-phrase test for enumeration items. Rejects clause signals:
+    // subject-pronoun openers ("I don't know why"), contractions ("it's",
+    // "don't" — GrammarPolish has already restored apostrophes), and
+    // inflected verbs after the first word ("the build takes forever").
+    // Exact verb matches only count at the first word (the caller's
+    // verb-initial guard), so noun items like "a morning run" stay lists.
+    private static func isNounPhrase(_ part: String) -> Bool {
+        let words = part.lowercased().split(separator: " ").map { String($0) }
+        guard let first = words.first else { return false }
+        if ["i","we","you","he","she","it","they","there"].contains(first) { return false }
+        if part.range(of: #"['’](?:s|re|ve|ll|d|m)\b|\b\w+n['’]t\b"#, options: .regularExpression) != nil { return false }
+        if part.range(of: #"(?i)\b(?:dont|doesnt|didnt|isnt|arent|wasnt|werent|cant|couldnt|wont|wouldnt|shouldnt)\b"#, options: .regularExpression) != nil { return false }
+        for (index, word) in words.enumerated() where index >= 1 {
+            let cleaned = word.trimmingCharacters(in: CharacterSet(charactersIn: ",.!?;:"))
+            if isInflectedVerb(cleaned) { return false }
+        }
+        return true
+    }
+
+    // Stems of inflected verb forms ("takes"→"take", "crashes"→"crash",
+    // "failing"→"fail", "stopped"→"stop") matched against the semantic
+    // engine's verb lexicon and a small problem-word set.
+    private static func isInflectedVerb(_ word: String) -> Bool {
+        var stems: [String] = []
+        if word.hasSuffix("ing"), word.count > 4 {
+            let stem = String(word.dropLast(3))
+            stems += [stem, stem + "e"]
+            if stem.count > 1, stem.last == stem.dropLast().last { stems.append(String(stem.dropLast())) }
+        }
+        if word.hasSuffix("ed"), word.count > 3 {
+            let stem = String(word.dropLast(2))
+            stems += [stem, stem + "e"]
+            if stem.count > 1, stem.last == stem.dropLast().last { stems.append(String(stem.dropLast())) }
+        }
+        if word.hasSuffix("es"), word.count > 3 { stems.append(String(word.dropLast(2))) }
+        if word.hasSuffix("s"), !word.hasSuffix("ss"), word.count > 2 { stems.append(String(word.dropLast())) }
+        let problemWords: Set<String> = ["crash","fail","failure","error","bug","broken","freeze",
+            "hang","stuck","missing","wrong","slow"]
+        return stems.contains { PromptStructure.verbs.contains($0) || problemWords.contains($0) }
     }
 
     private static func list(_ text:String) -> String {

@@ -160,17 +160,26 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
   opener-led and-chains ("I have six monitors and three PCs…") into bare
   numbered lists; verb chains ("fix X and add Y and run Z") split in
   PromptStructure into numbered Tasks. Locked in as `slop-enum` / `slop-verbs`.
+- ~~Chains with trailing commentary~~ **Fixed 2026-12-23**: `andChain` stops
+  at the first clause (subject-pronoun opener, contraction, or inflected verb
+  after the first word) and keeps the commentary as prose after the list;
+  clause-chains that can't form a clean list stay prose entirely.
+- ~~Short imperative chains~~ **Fixed 2026-12-23**: sentences of ≤14 words
+  split only on imperative-parallel "and" chains (prefix must open with a
+  verb/negation), so "Don't change the API and don't add dependencies" forms
+  a Constraints list while opinions stay prose. A connective-initial verb row
+  inside a constraint chain elaborates the running Constraints list; a
+  negation row inside a task chain starts its own Constraints section.
 - Trailing cue-phrase artifacts can remain attached to the previous item
   when a chain splits ("…dependencies and at the end.") — content words
   are never stripped, so these stay until cue-phrase splitting learns to
   hand them to the next section.
-- Chains embedded mid-rant with trailing commentary ("…and a guitar and
-  honestly it's too much…") stay prose: `andChain` requires the chain to run
-  to the end of the text.
-- Chains ≤14 words stay prose (conservative gate), and mixed chains inherit
-  the row's section for every part ("make sure you write tests" inside a
-  constraint chain renders as a constraint) — re-classifying each part is a
-  future improvement.
+- Discourse-marker tangents ("…and honestly I haven't slept so like just run
+  the tests…") and wh-question chains ("why does the build fail and how do I
+  fix it") stay prose: mid-sentence soft cues are not split points yet.
+- Chains ≤14 words with a prefix shorter than 4 words stay prose
+  ("Fix the bug and add tests"), and chains embedded mid-rant where the
+  enumeration opener is absent stay prose.
 - Verified-preserved behaviors are locked in the eval dataset under
   `slop-prose`: casual rambling stays prose, self-corrections ("no wait …
   instead") and content-word repetitions ("keeps keeps") are never rewritten,
