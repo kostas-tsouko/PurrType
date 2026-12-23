@@ -1,5 +1,14 @@
 import Foundation
 
+// Provenance for content-preservation validation. The engine records every
+// cue phrase it consumes from the dictation and every heading it adds, so the
+// validator can allow exactly those changes and reject anything else.
+struct FormatPlan {
+    var drops: [String] = []   // phrases consumed from the input
+    var adds: [String] = []    // phrases introduced in the output (headings)
+    var substitutions: [String:String] = [:]  // lowercased token → lowercased token (grammar polish)
+}
+
 // Hold literals outside the spoken-command grammar. Delimiters come only
 // from paired commands, never from executing the dictated payload.
 enum LiteralText {
@@ -70,11 +79,7 @@ struct FinalText {
 
     static func prepare(raw:String, mode requestedMode:String, vocabulary:Vocabulary,
                         formatter:((String,String) throws -> String)? = nil) -> FinalText {
-        #if PURRTYPE_FORMATTER_EVAL
-        let mode = requestedMode
-        #else
         let mode = DictationFormat.activeMode(requestedMode)
-        #endif
         if mode == "verbatim" {
             return FinalText(raw:raw,text:raw,usedRaw:false,outcome:.noFormatApplicable)
         }

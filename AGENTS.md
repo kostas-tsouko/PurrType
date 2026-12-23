@@ -22,8 +22,7 @@ deterministic checks (slop band, coverage, literals, protected facts).
 
 - `bash test.sh` — full deterministic suite. It concatenates
   the Swift sources, `test.swift` and `Tests/*.swift` into `xcrun swift -`.
-  Historical eval tests compile with `PURRTYPE_FORMATTER_EVAL`; the shipping
-  cleanup tests also run without that flag. Tests are precondition-based; the first failure
+  Tests are precondition-based; the first failure
   aborts with a message. All groups must print "passed".
 - `bash run.sh` — runs tests, Release build, codesign, installs to
   `~/Applications/PurrType.app`, launches. The app must be quit first.
@@ -48,8 +47,7 @@ deterministic checks (slop band, coverage, literals, protected facts).
 | `DictationStream.swift` | Feed/finalize logic, early-EOS detection, one bounded replay retry |
 | `SessionFlow.swift` | Session phases, `Diagnostics` (opt-in NSLog + always-on metrics-only ring buffer for reports), `ClipboardGuard` |
 | `DiagnosticsReport.swift` | Opt-in diagnostics report: system info, permissions, crash sentinel, MetricKit summaries, Desktop export — never transcript content |
-| `Clean.swift` | Production mode resolution, `ProseCleanup`, punctuation and paragraph rules; historical list/semantic helpers compile only for evals. |
-| `PromptStructure.swift` | Historical semantic formatter, gated by `PURRTYPE_FORMATTER_EVAL`; not used by shipping builds. |
+| `Clean.swift` | Production mode resolution, `ProseCleanup`, punctuation and paragraph rules, `GrammarPolish` |
 | `Sounds.swift` | Start/stop chimes via macOS system sounds; Settings toggle, default on |
 | `SlopScore.swift` | Local slop bands (normal/little/heavy) gating cloud polish; runs only in cloud mode |
 | `CloudPolisher.swift` | Opt-in cloud rewrite (mistral-small-latest) with coverage/literal/protected-facts gates |
@@ -58,9 +56,9 @@ deterministic checks (slop band, coverage, literals, protected facts).
 | `Destination.swift`, `PastePolicy.swift` | Focused-field detection, paste transport, safety policy |
 | `Island.swift`, `Motion.swift`, `Bubble.swift`, `Views.swift`, `Keys.swift` | Cat island UI, copy bubble, settings, hotkeys |
 
-Tests: `test.swift` (unit fixtures), `Tests/Formatting.swift` (end-to-end
-formatting + rejection checks), `Tests/ReliabilityTests.swift` (stream/flow
-mocks), `Tests/Evaluation.swift` (99 realistic dictations with stats runner).
+Tests: `test.swift` (unit fixtures), `Tests/ProseCleanup.swift` (production
+cleanup + validation), `Tests/ReliabilityTests.swift` (stream/flow mocks),
+`Tests/EngineTests.swift`, `Tests/DiagnosticsTests.swift`.
 
 ## Formatting pipeline (Clean and Verbatim)
 
@@ -79,10 +77,6 @@ mocks), `Tests/Evaluation.swift` (99 realistic dictations with stats runner).
    mode. The validator may remove only recorded cue phrases. Failed validation
    or an empty result offers the original transcript for review.
 5. Log only the `FormatOutcome` and counts through `Diagnostics`.
-
-Historical Smart implementations and their regression suites are retained for
-reproducing the published evals. They are excluded from normal app builds and
-require the `PURRTYPE_FORMATTER_EVAL` compiler flag.
 
 ## Engine routing (local / auto / cloud)
 
@@ -190,11 +184,9 @@ showcase time; until then both targets can live in this private repo.
 
 - Unit fixtures: `test.swift` / `Tests/Formatting.swift` (precondition
   style, exact expected strings).
-- Realistic dictations: add `(category, input, expected)` to `evalCases` in
-  `Tests/Evaluation.swift`. The runner reports pass rate, outcome
-  distribution, fallback rate, unnecessary formatting, and timing.
-  Keep the dataset at 100% passing; review every mismatch by hand — do not
-  blindly fit expectations to output.
+- Production cleanup behavior: extend `Tests/ProseCleanup.swift` (precondition
+  style). Review every mismatch by hand — do not blindly fit expectations to
+  output. The pre-purge 99-case formatter dataset lives on in git history.
 - Before committing: `bash test.sh` AND a native Release build.
 - Real-audio checks: synthesize with `say -o /tmp/x.aiff "…"` and transcribe
   through the cached model if transcript-shape questions come up.

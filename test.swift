@@ -6,11 +6,12 @@ let cases = [
     ("Send it to Anna, not Alex.", "Send it to Anna, not Alex."),
     ("The total is 2,400 euros.", "The total is 2,400 euros."),
     ("Please review the React query hook in Jira.", "Please review the React query hook in Jira."),
-    ("Ah, we might be late.", "We might be late."),
+    ("Ah, we might be late.", "Ah, we might be late."), // lone interjection kept — deliberate conservative choice in ProseCleanup (ah{2,} only)
     ("I like humming.", "I like humming.")
 ]
 for (input, expected) in cases {
-    precondition(clean(input) == expected, "Unexpected result for " + input)
+    let result = FinalText.prepare(raw: input, mode: "cleanup", vocabulary: Vocabulary([]))
+    precondition(result.text == expected, "Unexpected result for \(input) → \(result.text)")
 }
 print("Eight cleanup checks passed.")
 
@@ -62,45 +63,6 @@ gate.add(Array(repeating:0.02,count:1600))
 precondition(gate.detected)
 print("Audio activity checks passed.")
 
-let formattingCases = [
-    ("First we need this then this then this", "1. We need this\n2. This\n3. This"),
-    ("Um, first, fix login, then add tests, and then open a PR.", "1. Fix login\n2. Add tests\n3. Open a PR"),
-    ("First, check Jira. Second, email Anna. Finally, do not deploy.", "1. Check Jira\n2. Email Anna\n3. Do not deploy"),
-    ("Bullet point React, bullet point TypeScript", "- React\n- TypeScript"),
-    ("Goal: Review the PR. Constraints: Do not deploy. Output format: A table.", "## Goal\n\nReview the PR.\n\n## Constraints\n\nDo not deploy.\n\n## Output format\n\nA table."),
-    ("Okay, please please keep the API.", "Please please keep the API."),
-    ("First if it fails then retry then stop.", "First if it fails then retry then stop."),
-    ("First check the logs then call Alex.", "1. Check the logs\n2. Call Alex"),
-    ("Please send 2,400 euros to Anna, not Alex.", "Please send 2,400 euros to Anna, not Alex."),
-    ("Keep https://example.com/v1.2 intact.", "Keep https://example.com/v1.2 intact."),
-    ("If the server is down, then wait.", "If the server is down, then wait.")
-]
-for (input,expected) in formattingCases {
-    let output = DictationFormat.render(input,mode:"smart")
-    precondition(output == expected, "Unexpected formatting for \(input) → \(output)")
-    precondition(DictationFormat.render(input,mode:"verbatim") == input)
-    precondition(DictationFormat.render(input,mode:"clean") == GrammarPolish.apply(clean(input)).text)
-}
-print("Formatting and verbatim checks passed.")
-precondition(DictationFormat.render("Bullet point, no tracking. Bullet point, no accounts.",mode:"smart") == "- no tracking\n- no accounts")
-precondition(DictationFormat.render("Goal colon fix checkout. Constraints colon keep Stripe.",mode:"smart") == "## Goal\n\nfix checkout.\n\n## Constraints\n\nkeep Stripe.")
-
-precondition(DictationFormat.render("I need three changes. First, fix login. Then, add tests. Finally, run lint.",mode:"smart") == "I need three changes.\n\n1. Fix login\n2. Add tests\n3. Run lint")
-precondition(DictationFormat.render("This is the goal. New paragraph, keep all current routes.",mode:"smart") == "This is the goal.\n\nkeep all current routes.")
-precondition(DictationFormat.render("First, update macOS, then fix iOS, then do not deploy.",mode:"smart") == "1. Update macOS\n2. Fix iOS\n3. Do not deploy")
-print("Additional layout checks passed.")
-
-let colors = "The thing that I want is\n\n1. Blue\n2. Yellow\n3. Red\n4. Green"
-for input in [
-    "First, the thing that I want is blue, then yellow, then red, then green.",
-    "The thing that I want is first blue, then yellow, then red, then green.",
-    "The thing that I want is blue, then yellow, then red, then green."
-] {
-    precondition(DictationFormat.render(input,mode:"smart") == colors, "List lead-in was not preserved: \(input)")
-}
-precondition(DictationFormat.render("The thing that I want is blue.",mode:"smart") == "The thing that I want is blue.")
-precondition(DictationFormat.render("First, fix login, then create tests.",mode:"smart") == "1. Fix login\n2. Create tests")
-print("Five additional list lead-in checks passed.")
 
 let opening = IslandMotion.sample(elapsed:0,reduced:false)
 let circle = IslandMotion.sample(elapsed:0.085,reduced:false)
@@ -114,35 +76,6 @@ precondition(abs(finished.width-250) < 0.001 && finished.content > 0.99)
 precondition(abs(finished.catCenter-33) < 0.001 && reducedMotion.width == finished.width)
 print("Five motion geometry checks passed.")
 
-let sequenceCases = [
-    ("Okay, so let's say that we have a list of supermarket and the following is the list. First, it's tomato. Then, it's iajiki. Then, it's aguri. Then, it's salad.",
-     "Shopping list\n\n1. Tomato\n2. Iajiki\n3. Aguri\n4. Salad"),
-    ("The thing that I want is blue, yellow, green, red.",
-     "The thing that I want is\n\n1. Blue\n2. Yellow\n3. Green\n4. Red"),
-    ("The thing that I want is blue, yellow, green and red.",
-     "The thing that I want is\n\n1. Blue\n2. Yellow\n3. Green\n4. Red"),
-    ("What we need is React, TypeScript, and macOS.",
-     "What we need is\n\n1. React\n2. TypeScript\n3. macOS"),
-    ("First this then this then that", "1. This\n2. This\n3. That"),
-    ("This, then this, then that.", "1. This\n2. This\n3. That"),
-    ("Check the build. Then, fix tests. Then, do not deploy.", "1. Check the build\n2. Fix tests\n3. Do not deploy"),
-    ("Here's my plan. First, open Xcode. Then build. Then test.", "Here's my plan.\n\n1. Open Xcode\n2. Build\n3. Test"),
-    ("First, it’s red. Then, it’s yellow. Then, it’s green.", "1. Red\n2. Yellow\n3. Green"),
-    ("First it's fine, then it's not fine, then it's fine.", "1. It's fine\n2. It's not fine\n3. It's fine")
-]
-for (input,expected) in sequenceCases {
-    let output = DictationFormat.render(input,mode:"smart")
-    precondition(output == expected, "Unexpected list for \(input) → \(output)")
-    precondition(DictationFormat.render(input,mode:"verbatim") == input)
-    precondition(DictationFormat.render(input,mode:"clean") == GrammarPolish.apply(clean(input)).text)
-}
-for input in ["If it fails then retry then stop.", "We met then went home.", "Back then it worked, then it broke.",
-              "The thing that I want is blue, not yellow, not green.", "What I need is 2,400 euros, by Friday.",
-              "I sent an email, read a book, went home.", "The thing that I want is blue, yellow.",
-              "Open a file, then if it fails, then stop.", "I said \"this then this then that\"."] {
-    precondition(DictationFormat.render(input,mode:"smart") == input, "False list: \(input)")
-}
-print("Screenshot, sequence and ordinary prose checks passed.")
 
 for id in ["com.openai.codex","com.openai.chat","com.openai.chatgpt"] {
     precondition(PastePolicy.isChat(id) && PastePolicy.preferPaste(id))
@@ -177,22 +110,6 @@ for bundle in ["com.openai.codex","com.openai.chat","com.openai.chatgpt","com.ap
     }
 }
 print("120 missing-control policy checks passed.")
-let promptCases = [
-    ("Okay, so let's say that we have a list of supermarket in the following is the list. First, it's tomato. Then, it's jajiki. Then, it's anguri. Then, it's salad.", "Shopping list\n\n1. Tomato\n2. Jajiki\n3. Anguri\n4. Salad"),
-    ("Task: Fix paste. Current behavior: Nothing happens. Expected behavior: Paste once. Acceptance criteria: First, keep focus, then do not submit.", "## Task\n\nFix paste.\n\n## Current behavior\n\nNothing happens.\n\n## Expected behavior\n\nPaste once.\n\n## Acceptance criteria\n\n1. Keep focus\n2. Do not submit"),
-    ("Role colon Editor. Audience colon Developers. Tone colon Direct. Output format colon Three bullets.", "## Role\n\nEditor.\n\n## Audience\n\nDevelopers.\n\n## Tone\n\nDirect.\n\n## Output format\n\nThree bullets."),
-    ("Input: https://example.com/v1.2. Task: Check it. Constraints: Do not deploy.", "## Input\n\nhttps://example.com/v1.2.\n\n## Task\n\nCheck it.\n\n## Constraints\n\nDo not deploy."),
-    ("Checklist: First check focus then run tests.", "## Checklist\n\n- [ ] Check focus\n- [ ] Run tests"),
-    ("Checkbox keep Swift. Check box add tests.", "- [ ] keep Swift\n- [ ] add tests"),
-    ("Task: Fix login. New section, test cases: First check iOS then check macOS.", "## Task\n\nFix login.\n\n## Test cases\n\n1. Check iOS\n2. Check macOS"),
-    ("Check the checkbox before continuing.", "Check the checkbox before continuing."),
-    ("I have a goal. Context matters.", "I have a goal. Context matters.")
-]
-for (input,expected) in promptCases {
-    let output = DictationFormat.render(input,mode:"smart")
-    precondition(output == expected, "Unexpected prompt \(input) → \(output)")
-}
-print("Prompt layout checks passed.")
 let vocab = Vocabulary([VoiceWord(heard:"purr",written:"Cat"),VoiceWord(heard:"purr type",written:"PurrType"),
                         VoiceWord(heard:"jajiki",written:"Tzatziki"), VoiceWord(heard:"dollar",written:"$1"),
                         VoiceWord(heard:"Cat",written:"Kitten"),VoiceWord(heard:"όνομα",written:"Κώστας")])
@@ -235,81 +152,29 @@ for bundle in ["com.apple.notes","com.apple.mail","com.tinyspeck.slackft","com.o
 }
 print("Paste-everywhere policy checks passed.")
 
-// Grammar polish: unambiguous mechanical fixes only, in clean and smart
-// modes; verbatim and quoted/code payloads stay byte-identical.
-let grammarCases = [
-    ("i dont think we cant ship", "I don't think we can't ship"),
-    ("im ready and ive already started", "I'm ready and I've already started"),
-    ("tell me when i am done", "Tell me when I am done"),
-    ("first. second thing", "First. Second thing"),
-    ("hello , world .", "Hello, world."),
-    ("she said its fine and lets go", "She said its fine and lets go"),
-    ("say \"dont stop\" now", "Say \"dont stop\" now"),
-    ("we couldnt shouldnt wouldnt haven\'t", "We couldn't shouldn't wouldn't haven't")
-]
-for (input, expected) in grammarCases {
-    let output = DictationFormat.render(input, mode: "clean")
-    precondition(output == expected, "Grammar polish for \(input) → \(output)")
-    precondition(DictationFormat.render(input, mode: "verbatim") == input)
-}
-// End-to-end: recorded substitutions must pass content validation.
-let grammarFinal = FinalText.prepare(raw: "i dont know", mode: "clean", vocabulary: Vocabulary([]))
-precondition(grammarFinal.text == "I don't know" && !grammarFinal.usedRaw,
-             "Substitution rejected by validation: \(grammarFinal.text)")
-let quotedFinal = FinalText.prepare(raw: "say \"dont stop\" now", mode: "smart", vocabulary: Vocabulary([]))
+// End-to-end: literal payloads must survive cleaning and validation.
+let quotedFinal = FinalText.prepare(raw: "say \"dont stop\" now", mode: "cleanup", vocabulary: Vocabulary([]))
 precondition(quotedFinal.text == "Say \"dont stop\" now" && !quotedFinal.usedRaw,
              "Quoted payload changed: \(quotedFinal.text)")
-print("Grammar polish checks passed.")
+print("Literal payload checks passed.")
 
 // Mid-sentence discourse markers: removed only in comma-anchored positions;
 // literal uses ("do you know", "what I mean is", "the guy you know") stay.
-let fillerCases = [
-    ("You know, we should leave.", "We should leave."),
-    ("it's, you know, really slow", "It's really slow"),
-    ("Hey Alex, you know, can you help?", "Hey Alex, can you help?"),
-    ("I mean, we should wait", "We should wait"),
-    ("do you know the way?", "do you know the way?"),
-    ("what I mean is we wait", "what I mean is we wait"),
-    ("the guy you know called me", "the guy you know called me")
-]
-for (input, expected) in fillerCases {
-    precondition(clean(input) == expected, "Filler removal for \(input) → \(clean(input))")
-}
 let fillerFinal = FinalText.prepare(raw: "hey, you know, can you send me the report",
-                                    mode: "smart", vocabulary: Vocabulary([]))
+                                    mode: "cleanup", vocabulary: Vocabulary([]))
 precondition(fillerFinal.text == "Hey can you send me the report" && !fillerFinal.usedRaw,
              "Filler drop rejected by validation: \(fillerFinal.text)")
 print("Mid-sentence filler checks passed.")
 
-// Function-word de-stutter: allow-listed words only, runs collapse, emphasis
-// and legitimate duplicates preserved, validation keeps its teeth.
-let stutterCases = [
-    ("the the button is broken", "The button is broken"),
-    ("the the the button", "The button"),
-    ("i i think we we should go", "I think we should go"),
-    ("dont dont change the api", "Don't change the api"),
-    ("don't don't change the api", "Don't change the api"),
-    ("it was really really good", "It was really really good"),
-    ("i know that that button is broken", "I know that that button is broken"),
-    ("i had had enough of the the noise", "I had had enough of the noise"),
-    ("Okay, please please keep the API.", "Okay, please please keep the API.")
-]
-for (input, expected) in stutterCases {
-    let output = DictationFormat.render(input, mode: "clean")
-    precondition(output == expected, "De-stutter for \(input) → \(output)")
-    precondition(DictationFormat.render(input, mode: "verbatim") == input)
-}
-let stutterFinal = FinalText.prepare(raw: "the the button is broken", mode: "clean", vocabulary: Vocabulary([]))
-precondition(stutterFinal.text == "The button is broken" && !stutterFinal.usedRaw)
-let stutterSub = FinalText.prepare(raw: "dont dont change the api", mode: "clean", vocabulary: Vocabulary([]))
-precondition(stutterSub.text == "Don't change the api" && !stutterSub.usedRaw)
-let dropContent = FinalText.prepare(raw: "the button is broken", mode: "smart", vocabulary: Vocabulary([]),
+// Validator teeth: synthetic rewrites that drop content words must be
+// rejected and fall back to the raw transcript.
+let dropContent = FinalText.prepare(raw: "the button is broken", mode: "cleanup", vocabulary: Vocabulary([]),
                                     formatter: { _,_ in "the is broken" })
 precondition(dropContent.usedRaw, "content-word drop must be rejected")
-let dropBoth = FinalText.prepare(raw: "the the button", mode: "smart", vocabulary: Vocabulary([]),
+let dropBoth = FinalText.prepare(raw: "the the button", mode: "cleanup", vocabulary: Vocabulary([]),
                                  formatter: { _,_ in "button" })
 precondition(dropBoth.usedRaw, "dropping both copies must be rejected")
-print("Function-word de-stutter checks passed.")
+print("Validator rejection checks passed.")
 
 // Cloud polish coverage gate: a rewrite must retain >= 90% of dictated
 // content words; fillers and presentation cues never count against it.

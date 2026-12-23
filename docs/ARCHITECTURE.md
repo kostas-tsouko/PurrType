@@ -42,9 +42,9 @@ preferences resolve to `cleanup`; Verbatim continues to bypass cleanup.
 - `FormatOutcome` distinguishes formatted, no format applicable, rejected by
   validation and raw fallback. Diagnostics log counts and outcomes only.
 
-The earlier Markdown/XML formatters remain available only in the historical
-`PURRTYPE_FORMATTER_EVAL` builds used by the eval harness. The app builds omit
-those engines and expose only Clean and Verbatim.
+The earlier Markdown/XML formatters were purged in the Dec 2026 dead-code
+cleanup (recoverable from git history). The app exposes only Clean and
+Verbatim.
 
 ## 3. Delivery
 
@@ -73,7 +73,7 @@ those engines and expose only Clean and Verbatim.
 
 ## 4. Testing map
 
-- `test.sh` concatenation order: `Clean, FinalText, PromptStructure,
+- `test.sh` concatenation order: `Clean, FinalText, SlopScore,
   Packets, DictationStream, SessionFlow, Capture, Motion, Vocabulary,
   PastePolicy` + `test.swift` + `Tests/*.swift` (alphabetical:
   Evaluation, Formatting, ReliabilityTests). Top-level code runs in that

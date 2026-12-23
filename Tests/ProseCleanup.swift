@@ -43,10 +43,8 @@ for (raw, changed) in [("I mean we should wait", "We should wait"), ("You know t
 let oldModes = ["smart", "smart-boost", "smart-v2", "smart-v3", "smart-v4", "clean", "cleanup", "unknown"]
 for mode in oldModes {
     precondition(DictationFormat.activeMode(mode) == "cleanup")
-    #if !PURRTYPE_FORMATTER_EVAL
     let result = FinalText.prepare(raw: "Fix the bug. Don't deploy.", mode: mode, vocabulary: proseVocabulary)
     precondition(result.text == "Fix the bug. Don't deploy." && !result.usedRaw)
-    #endif
 }
 precondition(DictationFormat.activeMode(nil) == "cleanup" && DictationFormat.activeMode("verbatim") == "verbatim")
 print("Conservative prose cleanup, literal protection, paragraphs and legacy mode migration passed.")
