@@ -114,7 +114,7 @@ enum ContentCheck {
     // Presentation cues that never carry meaning in this app's grammar:
     // hesitation fillers and spoken formatting commands.
     private static let globalDrops: [String] = [
-        "um","uh","ah","erm","hmm",
+        "um","uh","ah","erm","hmm","you know","i mean",
         "sub bullet point","sub bullet","sub-bullet","bullet point","check box","checkbox",
         "new paragraph","new line","new section","numbered list","end list","heading","colon",
         "start code block","open code block","code block","end code block","open quote","close quote",

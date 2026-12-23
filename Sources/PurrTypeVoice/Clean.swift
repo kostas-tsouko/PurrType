@@ -6,9 +6,9 @@ import Foundation
 // dropped when it merely punctuates the disfluency ("can you, uh, send…").
 func clean(_ input: String) -> String {
     let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    let leading = #"(?i)^(?:um+|uh+|ah+|erm+)[,;…]+\s*"#
+    let leading = #"(?i)^(?:um+|uh+|ah+|erm+|you know|i mean)[,;…]+\s*"#
     let paired = try! NSRegularExpression(pattern:
-        #"(?i)(^|(?<=[.!?])\s+|\s)([\p{L}'’]+),\s+(?:um+|uh+|ah+|erm+),(\s+)"#)
+        #"(?i)(^|(?<=[.!?])\s+|\s)([\p{L}'’]+),\s+(?:um+|uh+|ah+|erm+|you know|i mean),(\s+)"#)
     let standalone = #"(?i)(?<!\S)(?:um+|uh+|ah+|erm+)(?:[,;…]+)?(?=\s|$)"#
     let discourse: Set<String> = ["hey","hi","hello","well","okay","ok","so","yes","no","right","look",
                                   "i","you","he","she","it","we","they","this","that","there","here"]

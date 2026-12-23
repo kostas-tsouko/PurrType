@@ -260,3 +260,23 @@ let quotedFinal = FinalText.prepare(raw: "say \"dont stop\" now", mode: "smart",
 precondition(quotedFinal.text == "Say \"dont stop\" now" && !quotedFinal.usedRaw,
              "Quoted payload changed: \(quotedFinal.text)")
 print("Grammar polish checks passed.")
+
+// Mid-sentence discourse markers: removed only in comma-anchored positions;
+// literal uses ("do you know", "what I mean is", "the guy you know") stay.
+let fillerCases = [
+    ("You know, we should leave.", "We should leave."),
+    ("it's, you know, really slow", "It's really slow"),
+    ("Hey Alex, you know, can you help?", "Hey Alex, can you help?"),
+    ("I mean, we should wait", "We should wait"),
+    ("do you know the way?", "do you know the way?"),
+    ("what I mean is we wait", "what I mean is we wait"),
+    ("the guy you know called me", "the guy you know called me")
+]
+for (input, expected) in fillerCases {
+    precondition(clean(input) == expected, "Filler removal for \(input) → \(clean(input))")
+}
+let fillerFinal = FinalText.prepare(raw: "hey, you know, can you send me the report",
+                                    mode: "smart", vocabulary: Vocabulary([]))
+precondition(fillerFinal.text == "Hey can you send me the report" && !fillerFinal.usedRaw,
+             "Filler drop rejected by validation: \(fillerFinal.text)")
+print("Mid-sentence filler checks passed.")

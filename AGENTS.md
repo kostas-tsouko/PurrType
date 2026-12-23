@@ -40,7 +40,7 @@ and runs in milliseconds.
 | `Speech.swift`, `Capture.swift`, `Packets.swift` | Voxtral streaming session, mic capture, 16 kHz resampling, audio packetizer |
 | `DictationStream.swift` | Feed/finalize logic, early-EOS detection, one bounded replay retry |
 | `SessionFlow.swift` | Session phases, `Diagnostics` (opt-in logging), `ClipboardGuard` |
-| `Clean.swift` | `clean()` filler removal, list machinery (`listCore`, `commaList`, `preface`), `sections()`, `DictationFormat.renderPlan` pipeline |
+| `Clean.swift` | `clean()` hesitation removal + comma-anchored discourse markers ("you know", "I mean" — literal uses like "do you know" / "the guy you know" preserved), list machinery (`listCore`, `commaList`, `preface`), `sections()`, `DictationFormat.renderPlan` pipeline, `GrammarPolish` |
 | `PromptStructure.swift` | Semantic section engine (`PromptStructure`) + explicit spoken commands (`SpokenLayout`) |
 | `FinalText.swift` | `LiteralText` masking, `FinalText.prepare`, `FormatOutcome`, `ContentCheck` validator |
 | `Vocabulary.swift`, `WordEditor.swift` | Voice keyword replacements (heard → written) |

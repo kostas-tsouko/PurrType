@@ -173,6 +173,13 @@ let evalCases: [(category:String, input:String, expected:String)] = [
     // A negated opinion after a subject pronoun is not a constraint.
     ("casual","i dont think we should deploy on friday because the team is tired",
      "I don't think we should deploy on friday because the team is tired"),
+    // Comma-anchored discourse markers are fillers; literal uses stay.
+    ("casual-fillers","hey, you know, can you send me the report",
+     "Hey can you send me the report"),
+    ("casual-fillers","it's, you know, really slow and, I mean, hard to fix",
+     "It's really slow and hard to fix"),
+    ("casual","do you know the way?","Do you know the way?"),
+    ("casual","the guy you know called me","The guy you know called me"),
 ]
 
 var evalFailures = [String]()
