@@ -739,12 +739,13 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
                 do {
                     let polished = try await CloudPolisher.polish(text, minimumRetention: gate)
                     let ratio = ContentCheck.coverage(output.text, polished)
-                    if ratio >= gate,
-                       LiteralText.preservesLiterals(output.text, polished) {
+                    let literalsOK = LiteralText.preservesLiterals(output.text, polished)
+                    let factsOK = ContentCheck.protectedFactsIntact(output.text, polished)
+                    if ratio >= gate, literalsOK, factsOK {
                         Diagnostics.event("polish","accepted band=\(band.rawValue) coverage=\(ratio)")
                         text = polished
                     } else {
-                        Diagnostics.event("polish","rejected band=\(band.rawValue) coverage=\(ratio)")
+                        Diagnostics.event("polish","rejected band=\(band.rawValue) coverage=\(ratio) literals=\(literalsOK) facts=\(factsOK)")
                     }
                 } catch {
                     Diagnostics.event("polish","failed band=\(band.rawValue)")

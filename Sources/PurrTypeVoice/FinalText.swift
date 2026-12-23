@@ -154,6 +154,70 @@ enum ContentCheck {
         return Double(source.intersection(produced).count) / Double(source.count)
     }
 
+    // Hard all-or-nothing protection for polish rewrites: every number,
+    // negation and mid-sentence capitalized name in the dictation must
+    // survive in the rewrite. Unlike the coverage percentage these never
+    // compromise — one lost "200", "don't" or "React" rejects the rewrite
+    // and the Clean output is kept instead.
+    private static let numberWords: [String: String] = [
+        "zero":"0","one":"1","two":"2","three":"3","four":"4","five":"5",
+        "six":"6","seven":"7","eight":"8","nine":"9","ten":"10",
+        "eleven":"11","twelve":"12","thirteen":"13","fourteen":"14","fifteen":"15",
+        "sixteen":"16","seventeen":"17","eighteen":"18","nineteen":"19","twenty":"20",
+        "thirty":"30","forty":"40","fifty":"50","sixty":"60","seventy":"70",
+        "eighty":"80","ninety":"90","hundred":"100","thousand":"1000",
+        "million":"1000000","half":"0.5","quarter":"0.25"
+    ]
+    private static let negationWords: Set<String> = [
+        "not","never","no","none","neither","nor","without","avoid",
+        "don't","don’t","dont","doesn't","doesn’t","doesnt","didn't","didn’t","didnt",
+        "cannot","can't","can’t","cant","won't","won’t","wont","shouldn't","shouldn’t",
+        "shouldnt","mustn't","mustn’t","mustnt","isn't","isn’t","isnt","aren't","aren’t","arent"
+    ]
+    private static let digitsRegex = try! NSRegularExpression(pattern: #"\d+(?:[.,]\d+)*%?"#)
+
+    private static func numberTokens(_ text: String) -> [String] {
+        let ns = text as NSString
+        var found = digitsRegex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            .map { ns.substring(with: $0.range).lowercased() }
+        for word in tokens(text) {
+            if let mapped = numberWords[word] { found.append(mapped) }
+        }
+        return found
+    }
+
+    static func protectedFactsIntact(_ input: String, _ output: String) -> Bool {
+        // Numbers (digits and number words, normalized) must all survive.
+        var remainingNumbers = Dictionary(numberTokens(output).map { ($0, 1) }, uniquingKeysWith: +)
+        for number in numberTokens(input) {
+            guard let count = remainingNumbers[number], count > 0 else { return false }
+            remainingNumbers[number] = count - 1
+        }
+        // Negations must all survive — dropping one can invert meaning.
+        var remainingNegations = Dictionary(tokens(output).filter { negationWords.contains($0) }
+            .map { ($0, 1) }, uniquingKeysWith: +)
+        for token in tokens(input) where negationWords.contains(token) {
+            guard let count = remainingNegations[token], count > 0 else { return false }
+            remainingNegations[token] = count - 1
+        }
+        // Mid-sentence capitalized words (names like React, Alex) must survive.
+        let inputWords = input.split(separator: " ")
+        var names = Set<String>()
+        for (index, word) in inputWords.enumerated() {
+            let stripped = word.trimmingCharacters(in: CharacterSet(charactersIn: ".,!?;:\u{22}“”()"))
+            guard let first = stripped.first, first.isUppercase,
+                  stripped != "I", !stripped.hasPrefix("I'"), !stripped.hasPrefix("I’"),
+                  index > 0, let prev = inputWords[index - 1].last, !".!?".contains(prev) else { continue }
+            names.insert(stripped.lowercased())
+        }
+        let outputLower = output.lowercased()
+        for name in names {
+            let pattern = "(?<![\\p{L}])" + NSRegularExpression.escapedPattern(for: name) + "(?![\\p{L}])"
+            if outputLower.range(of: pattern, options: .regularExpression) == nil { return false }
+        }
+        return true
+    }
+
     static func preserves(_ input:String, _ output:String, plan:FormatPlan = FormatPlan(), cleanup:Bool = false) -> Bool {
         if input == output { return true }
         var source = input

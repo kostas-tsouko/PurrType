@@ -217,10 +217,12 @@ showcase time; until then both targets can live in this private repo.
 - Cloud polish (opt-in, cloud engine mode only, default key `cloudPolish`
   = false): CloudPolisher.swift rewrites the cleaned transcript via
   `mistral-small-latest` chat completions (conservative system prompt +
-  few-shot examples); the rewrite replaces the Clean output only if
-  `ContentCheck.coverage` (unique content words) passes the band gate and
-  `LiteralText.preservesLiterals` pass — otherwise Clean output is kept.
-  Never applies in verbatim mode or local engine mode.
+  few-shot examples + band-matched retention instruction); the rewrite
+  replaces the Clean output only if ALL gates pass: `ContentCheck.coverage`
+  (unique words) >= band gate, `LiteralText.preservesLiterals`, and
+  `ContentCheck.protectedFactsIntact` — all-or-nothing survival of every
+  number (digits + number words normalized), negation and mid-sentence
+  capitalized name. Never applies in verbatim mode or local engine mode.
 - Slop bands (SlopScore.swift, local text scanning only, runs solely in
   cloud mode): normal (<0.25) → no cloud text call, Clean output only;
   little (0.25–0.45) → polish at 0.90 coverage gate; heavy (≥0.45) →

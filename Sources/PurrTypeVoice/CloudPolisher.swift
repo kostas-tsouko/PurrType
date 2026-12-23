@@ -30,7 +30,7 @@ enum CloudPolisher {
             "temperature": 0,
             "messages": [
                 ["role": "system", "content":
-                    "You clean up dictated text conservatively. Remove only hesitation fillers (um, uh, ähm) and exact repeated words or clauses. Remove at most 10% of the words. Keep at least \(Int(minimumRetention * 100))% of the original words unchanged. Keep every fact, name, number, negation and requirement word-for-word. Never reword, never summarize, never add information. If unsure, return the text unchanged. Return only the cleaned text, nothing else."],
+                    "You clean up dictated text conservatively. Remove only hesitation fillers (um, uh, ähm) and exact repeated words or clauses. Remove at most 10% of the words. Keep at least \(Int(minimumRetention * 100))% of the original words unchanged. Never change or remove numbers, names or negations. Keep every fact, name, number, negation and requirement word-for-word. Never reword, never summarize, never add information. If unsure, return the text unchanged. Return only the cleaned text, nothing else."],
                 // Few-shot: two proper rewrites…
                 ["role": "user", "content":
                     "Um, I need you to fix the login page. The button, uh, doesn't work. The button doesn't work every time I click it."],

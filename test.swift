@@ -337,3 +337,13 @@ precondition(SlopScore.band(slopHeavy) == .heavy)
 let slopShort = "Hey Alex, can you send me the file?"
 precondition(SlopScore.band(slopShort) == .normal, "short dictations never polish")
 print("Slop score band checks passed.")
+
+// Protected facts gate: numbers, negations and names are all-or-nothing.
+precondition(ContentCheck.protectedFactsIntact("we have 200 packages and 3 servers", "we have 200 packages and 3 servers"))
+precondition(!ContentCheck.protectedFactsIntact("we have 200 packages and 3 servers", "we have many packages and servers"), "dropped numbers must reject")
+precondition(ContentCheck.protectedFactsIntact("we have three servers", "we have 3 servers"), "number words normalize to digits")
+precondition(!ContentCheck.protectedFactsIntact("don't change the backend", "change the backend"), "dropped negation must reject")
+precondition(!ContentCheck.protectedFactsIntact("act as a senior React developer", "act as a senior developer"), "dropped name must reject")
+precondition(ContentCheck.protectedFactsIntact("act as a senior React developer", "act as a senior React developer"))
+precondition(ContentCheck.protectedFactsIntact("I'm sure don't touch the API v2.5", "I'm sure don't touch the API v2.5"), "I-contractions are not names")
+print("Protected facts checks passed.")
