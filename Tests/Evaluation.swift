@@ -199,6 +199,10 @@ let evalCases: [(category:String, input:String, expected:String)] = [
      "I need you to fix the login page no wait fix the signup page instead and also don't touch the backend"),
     ("slop-prose","It's really really slow and it keeps keeps crashing every single time I open it",
      "It's really really slow and it keeps keeps crashing every single time I open it"),
+    ("slop-chain","I need you to fix the login page and don't change the backend and don't add new dependencies and make sure you write tests",
+     "I need you to fix the login page.\n\n## Constraints\n\n- Don't change the backend.\n- Don't add new dependencies.\n- Make sure you write tests."),
+    ("slop-chain","Don't change the API and don't add dependencies and don't touch the database and please don't rewrite everything",
+     "## Constraints\n\n- Don't change the API.\n- Don't add dependencies.\n- Don't touch the database.\n- Don't rewrite everything."),
 ]
 
 var evalFailures = [String]()

@@ -152,14 +152,19 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
 
 ## Known formatting limitations (probed 2026-12-23, slop-prompt tests)
 
-- Punctuation-free rambling stays unstructured: sentence splitting leans on
-  punctuation, so a long dictation with no periods is treated as one run-on
-  and gets no sections/lists. Real Voxtral transcripts usually carry
-  punctuation, so real-world impact is partial — but chaotic dictations
-  under-format. Candidate fix: clause-cue run-on splitting without
-  punctuation.
-- "And"-chain enumerations ("six monitors and three PCs and two consoles")
-  are not detected as lists.
+- ~~Punctuation-free rambling~~ **Fixed 2026-12-23**: run-ons now split at
+  strong cues with or without punctuation (two-pass: legacy plain cuts
+  first, coordinate "and <cue>" cuts second), and coordinate chains
+  activate a single section. Locked in as `slop-chain` eval cases.
+- Trailing cue-phrase artifacts can remain attached to the previous item
+  when a chain splits ("…dependencies and at the end.") — content words
+  are never stripped, so these stay until cue-phrase splitting learns to
+  hand them to the next section.
+- "And"-chain enumerations of nouns ("six monitors and three PCs and two
+  consoles") are not detected as lists (splitCoordinates requires
+  verb/negation-initial sides).
+- Imperative verb chains without negation cues ("fix X and add Y and run
+  Z") and chains ≤14 words stay prose (conservative gate).
 - Verified-preserved behaviors are locked in the eval dataset under
   `slop-prose`: casual rambling stays prose, self-corrections ("no wait …
   instead") and content-word repetitions ("keeps keeps") are never rewritten.

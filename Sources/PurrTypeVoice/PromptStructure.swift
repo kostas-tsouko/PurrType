@@ -18,9 +18,10 @@ struct FormatPlan {
 // and every consumption is recorded in the FormatPlan.
 //
 // Activation is deliberately conservative: a dictation is restructured only
-// when at least two distinct sections are detected, or one section with at
-// least two explicitly labeled items. Ordinary conversation and bare lists
-// (handled earlier by the list machinery) stay untouched.
+// when at least two distinct sections are detected, one section with at
+// least two explicitly labeled items, or one section holding a coordinate
+// chain. Ordinary conversation and bare lists (handled earlier by the list
+// machinery) stay untouched.
 enum PromptStructure {
     struct Rendered {
         let text: String
@@ -75,6 +76,7 @@ enum PromptStructure {
         var continuation: Bool  // then/next/after that/finally/lastly marker
         var labeled: Bool       // explicit label grammar ("the first issue is that…")
         var problemCue: Bool    // problem lexicon ("the button does not work")
+        var chained = false     // produced by a coordinate-chain split ("X and Y and Z")
         var marked: Bool { labeled || ordinal != nil || problemCue }
     }
     private struct Group {
@@ -180,15 +182,31 @@ enum PromptStructure {
     private static let subjectPronouns: Set<String> = ["i","we","you","they","he","she","it"]
 
     // Long run-ons are split at the earliest strong cue that leaves a real
-    // clause before it. Coordinate continuations ("…and don't…") and
-    // sentence-initial cues are not split points. Short sentences and
-    // cue-free text are returned untouched.
+    // clause before it. Two passes: plain cue cuts first (legacy behavior —
+    // coordinate prefixes ending in "and" are rejected), then coordinate cuts
+    // ("… and <cue>") only when the plain pass found nothing. In a coordinate
+    // cut the connective rides along to the right piece, where classify()
+    // consumes and records it. Negation cues still never split after a
+    // subject pronoun ("…and i dont think…" is an opinion, not a constraint).
+    // Short sentences and cue-free text are returned untouched.
     private static func splitRunOn(_ sentence: String) -> [String] {
         guard sentence.split(separator: " ").count > 14 else { return [sentence] }
-        var bestCut: String.Index?
+        for coordinate in [false, true] {
+            guard let cut = bestRunOnCut(in: sentence, coordinate: coordinate) else { continue }
+            let before = String(sentence[..<cut]).trimmingCharacters(in: .whitespaces)
+            let after = String(sentence[cut...]).trimmingCharacters(in: .whitespaces)
+            guard !before.isEmpty, !after.isEmpty else { return [sentence] }
+            return splitRunOn(before) + splitRunOn(after)
+        }
+        return [sentence]
+    }
+
+    private static func bestRunOnCut(in sentence: String, coordinate: Bool) -> String.Index? {
+        var best: String.Index?
         for cue in runOnCues {
+            let pattern = coordinate ? " and " + cue : " " + cue
             var searchStart = sentence.startIndex
-            while let r = sentence.range(of: " " + cue, options: .caseInsensitive,
+            while let r = sentence.range(of: pattern, options: .caseInsensitive,
                                           range: searchStart..<sentence.endIndex) {
                 let after = r.upperBound
                 let boundaryOK = after == sentence.endIndex ||
@@ -201,18 +219,17 @@ enum PromptStructure {
                     searchStart = after
                     continue
                 }
+                // For the coordinate pattern the cut sits after the leading
+                // space, so the right piece keeps its "and …" connective.
+                let cut = coordinate ? sentence.index(after: r.lowerBound) : r.lowerBound
                 if boundaryOK && prefixWords.count >= 4 && !endsWithAnd {
-                    if bestCut == nil || r.lowerBound < bestCut! { bestCut = r.lowerBound }
+                    if best == nil || cut < best! { best = cut }
                     break
                 }
                 searchStart = after
             }
         }
-        guard let cut = bestCut else { return [sentence] }
-        let before = String(sentence[..<cut]).trimmingCharacters(in: .whitespaces)
-        let after = String(sentence[cut...]).trimmingCharacters(in: .whitespaces)
-        guard !before.isEmpty, !after.isEmpty else { return [sentence] }
-        return splitRunOn(before) + splitRunOn(after)
+        return best
     }
 
     // MARK: Classification
@@ -506,6 +523,31 @@ enum PromptStructure {
         return s
     }
 
+    // Trailing connective phrases left over from chain splits ("… and please.")
+    // are presentation, not content: consume them and record the drops so the
+    // validator allows exactly that change. Content words are never touched.
+    private static func stripTrailingConnectives(_ text: String, plan: inout FormatPlan) -> String {
+        var s = text
+        var period = ""
+        if s.hasSuffix(".") { period = "."; s = String(s.dropLast()) }
+        var dropped: [String] = []
+        while true {
+            guard let lastWord = s.split(separator: " ").last.map({ String($0) }),
+                  connectives.contains(lastWord.lowercased()) else { break }
+            var phrase = lastWord
+            s = String(s.dropLast(lastWord.count)).trimmingCharacters(in: .whitespaces)
+            if let prev = s.split(separator: " ").last.map({ String($0) }),
+               ["and", "or"].contains(prev.lowercased()) {
+                phrase = prev + " " + phrase
+                s = String(s.dropLast(prev.count)).trimmingCharacters(in: .whitespaces)
+            }
+            dropped.append(phrase)
+        }
+        guard !s.isEmpty else { return text }
+        for d in dropped { plan.drops.append(d) }
+        return s + period
+    }
+
     // MARK: Rendering
 
     static func render(_ text: String) -> Rendered? {
@@ -539,7 +581,8 @@ enum PromptStructure {
                                      ordinal: index == 0 ? c.ordinal : nil,
                                      continuation: c.continuation,
                                      labeled: c.labeled,
-                                     problemCue: c.problemCue))
+                                     problemCue: c.problemCue,
+                                     chained: parts.count > 1))
             }
             if let last = groups.last, last.section == section {
                 groups[groups.count - 1].items += expanded
@@ -562,7 +605,12 @@ enum PromptStructure {
         let markedMulti = sections.contains {
             $0.items.count >= 2 && $0.items.allSatisfy { $0.marked }
         }
-        guard distinct.count >= 2 || (distinct.count == 1 && markedMulti) else { return nil }
+        // Coordinate chains ("don't X and don't Y and don't Z") are real
+        // lists even without explicit markers.
+        let chainMulti = sections.contains {
+            $0.items.count >= 2 && $0.items.contains { $0.chained }
+        }
+        guard distinct.count >= 2 || (distinct.count == 1 && (markedMulti || chainMulti)) else { return nil }
 
         // Numeric ordinals must match their position within a group.
         for group in sections {
@@ -581,7 +629,7 @@ enum PromptStructure {
             }
             plan.adds.append(section.title)
             let rendered = group.items.map { item -> String in
-                let body = polished(item.text)
+                let body = stripTrailingConnectives(polished(item.text), plan: &plan)
                 if section.checklist { return "- [ ] " + body }
                 if section.bullets { return "- " + body }
                 return body
