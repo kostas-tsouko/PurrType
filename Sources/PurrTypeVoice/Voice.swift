@@ -737,7 +737,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
                 let gate = band == .heavy ? CloudPolisher.heavyMinimumCoverage
                                           : CloudPolisher.minimumCoverage
                 do {
-                    let polished = try await CloudPolisher.polish(text)
+                    let polished = try await CloudPolisher.polish(text, minimumRetention: gate)
                     let ratio = ContentCheck.coverage(output.text, polished)
                     if ratio >= gate,
                        LiteralText.preservesLiterals(output.text, polished) {
