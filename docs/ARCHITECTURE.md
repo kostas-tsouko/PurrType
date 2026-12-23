@@ -217,3 +217,17 @@ over its dataset.
   the first chunk carry nil and fall back via the untouched stream.
 - Measured (docs/PERFORMANCE.md): cloud post-stop 0.22–0.27 s on 4.5–26 s
   clips vs local ~1.3 s floor; connect 0.6–1.1 s overlaps the user's speech.
+
+## 7. Diagnostics & crash reporting
+
+- `Diagnostics.event` always records a bounded (100) in-memory ring of
+  metric-only lines; NSLog output stays opt-in (`developmentDiagnostics`).
+- Crash capture: `session.active` sentinel (present while running; its
+  existence at launch means the previous session ended unexpectedly),
+  `NSUncaughtExceptionHandler` → `last-crash.txt`, and MetricKit
+  (`MXMetricManagerSubscriber`) → `metricKit.txt` summaries (macOS payload
+  members: crash / hang / cpuException / diskWriteException diagnostics).
+- `DiagnosticsReport` assembles version, macOS, machine model, RAM,
+  permission states, engine state, timing stats and the ring into a report;
+  Export writes it to the Desktop, Copy puts it on the clipboard. Explicit
+  user action only; never transcript content or audio.

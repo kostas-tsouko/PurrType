@@ -53,6 +53,8 @@ final class Preferences: ObservableObject {
     @Published var keySaved = false
     var saveKey: ((String) -> Void)?
     var clearKey: (() -> Void)?
+    var exportDiagnostics: (() -> Void)?
+    var copyDiagnostics: (() -> Void)?
 }
 
 // Consistent card container used across the setup window.
@@ -378,6 +380,17 @@ struct Setup: View {
             }
             if !prefs.feedback.isEmpty {
                 Text(prefs.feedback).font(.caption).foregroundStyle(.secondary)
+            }
+            SetupCard() {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Diagnostics", systemImage: "stethoscope").font(.headline)
+                    Text("Exports app version, Mac model, permissions and timing stats to your Desktop. Never includes dictated text or audio — you choose what to send.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 12) {
+                        Button("Export report") { prefs.exportDiagnostics?() }.controlSize(.small)
+                        Button("Copy report") { prefs.copyDiagnostics?() }.controlSize(.small)
+                    }
+                }
             }
         }
         .padding(.top, 8)

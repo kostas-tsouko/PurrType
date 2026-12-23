@@ -44,7 +44,8 @@ and runs in milliseconds.
 | `MemoryPressure.swift` | macOS memory-pressure monitor (Dispatch source) driving Auto mode |
 | `CloudSpeech.swift` | Voxtral 3.1 realtime WebSocket engine; failures carry buffered 16 kHz replay samples for the on-device fallback |
 | `DictationStream.swift` | Feed/finalize logic, early-EOS detection, one bounded replay retry |
-| `SessionFlow.swift` | Session phases, `Diagnostics` (opt-in logging), `ClipboardGuard` |
+| `SessionFlow.swift` | Session phases, `Diagnostics` (opt-in NSLog + always-on metrics-only ring buffer for reports), `ClipboardGuard` |
+| `DiagnosticsReport.swift` | Opt-in diagnostics report: system info, permissions, crash sentinel, MetricKit summaries, Desktop export — never transcript content |
 | `Clean.swift` | `clean()` hesitation removal + comma-anchored discourse markers ("you know", "I mean" — literal uses like "do you know" / "the guy you know" preserved), list machinery (`listCore`, `commaList`, `preface`), `sections()`, `DictationFormat.renderPlan` pipeline, `GrammarPolish` |
 | `PromptStructure.swift` | Semantic section engine (`PromptStructure`) + explicit spoken commands (`SpokenLayout`) |
 | `FinalText.swift` | `LiteralText` masking, `FinalText.prepare`, `FormatOutcome`, `ContentCheck` validator |
@@ -174,6 +175,9 @@ showcase time; until then both targets can live in this private repo.
   (verb/negation-initial); labeled items keep the user's granularity.
 - Formatting is deterministic, local, and millisecond-fast. No network, no
   model calls, no transcript logging.
+- Diagnostics never include dictated text or audio. The event ring buffer
+  holds metrics only; reports are assembled locally and leave the Mac only
+  on explicit user action (Export/Copy in Settings → Advanced).
 - Engine routing never loses a dictation: cloud failure always falls back to
   the on-device engine — replaying the cloud engine's buffered 16 kHz samples
   via `Speech.dictateBuffered` when the stream was consumed, reloading the
@@ -223,6 +227,9 @@ showcase time; until then both targets can live in this private repo.
   `MISTRAL_API_KEY` as development override. Inspect presence without
   printing the secret:
   `security find-generic-password -s local.purrtype.mac -a mistral-api-key`.
+- Diagnostics support files: `~/Library/Application Support/PurrType/`
+  (`session.active` sentinel, `last-crash.txt`, `metricKit.txt`). Reports
+  export to the Desktop as `PurrType-diagnostics-<date>.txt`.
 - Signing: ad-hoc signatures pin TCC grants (Accessibility, PostEvent,
   Microphone) to each build's cdhash — every rebuild orphans them. The
   `PurrType Local Signing` self-signed identity (login Keychain) keeps the

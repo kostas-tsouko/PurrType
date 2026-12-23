@@ -3,11 +3,19 @@ import SwiftUI
 import AVFoundation
 import ServiceManagement
 import ApplicationServices
+import MetricKit
 
 @main
 @MainActor
-final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricManagerSubscriber {
     static func main() {
+        NSSetUncaughtExceptionHandler { exception in
+            let report = "exception: \(exception.name.rawValue)\nreason: \(exception.reason ?? "")\n"
+                + exception.callStackSymbols.joined(separator: "\n")
+            try? report.write(
+                to: DiagnosticsReport.supportDirectory().appendingPathComponent("last-crash.txt"),
+                atomically: true, encoding: .utf8)
+        }
         let app = NSApplication.shared
         let controller = Voice()
         app.setActivationPolicy(.accessory)
@@ -39,6 +47,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var sessionNote = ""
     private var pendingCloudOffer = false
     private var cloudOfferShown = false
+    private var sentinel: URL?
+    private var previousCrash = false
     private var destination: Destination?
     private var screen: NSScreen?
     private var stopped: Double?
@@ -59,6 +69,13 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        let dir = DiagnosticsReport.supportDirectory()
+        sentinel = dir.appendingPathComponent("session.active")
+        if let sentinel {
+            previousCrash = FileManager.default.fileExists(atPath: sentinel.path)
+            FileManager.default.createFile(atPath: sentinel.path, contents: nil)
+        }
+        MXMetricManager.shared.add(self)
         for p in [panel,review] {
             p.isOpaque = false
             p.backgroundColor = .clear
@@ -93,6 +110,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CloudConfig.clearKey()
             self?.refresh()
         }
+        prefs.exportDiagnostics = { [weak self] in self?.exportDiagnostics() }
+        prefs.copyDiagnostics = { [weak self] in self?.copyDiagnostics() }
         prefs.test = { [weak self] in self?.begin(held:false,manual:true) }
         prefs.recordWord = { [weak self] in
             guard let self else { return }
@@ -222,6 +241,70 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default: CloudConsent.neverAsk.store()
         }
         refresh()
+    }
+
+    // MARK: Diagnostics report (opt-in export, never transcript content)
+
+    nonisolated func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        for payload in payloads {
+            let crashes = payload.crashDiagnostics?.count ?? 0
+            let hangs = payload.hangDiagnostics?.count ?? 0
+            let cpuExceptions = payload.cpuExceptionDiagnostics?.count ?? 0
+            let diskWriteExceptions = payload.diskWriteExceptionDiagnostics?.count ?? 0
+            let stamp = ISO8601DateFormatter().string(from: Date())
+            let line = "\(stamp) crashes=\(crashes) hangs=\(hangs) cpuExceptions=\(cpuExceptions) diskWriteExceptions=\(diskWriteExceptions)"
+            Diagnostics.event("metricKit", line)
+            guard let data = (line + "\n").data(using: .utf8) else { continue }
+            let url = DiagnosticsReport.supportDirectory().appendingPathComponent("metricKit.txt")
+            if let handle = try? FileHandle(forWritingTo: url) {
+                defer { try? handle.close() }
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+            } else {
+                try? data.write(to: url)
+            }
+        }
+    }
+
+    private func reportExtra() -> [String] {
+        var extra = [
+            "engine mode: \(EngineMode.stored().rawValue)",
+            "cloud configured: \(CloudConfig.isConfigured)",
+            "model ready: \(prefs.modelReady)",
+            "memory pressure: \(pressure.level.label)",
+            "previous session ended unexpectedly: \(previousCrash)"
+        ]
+        let dir = DiagnosticsReport.supportDirectory()
+        if let crash = try? String(contentsOf: dir.appendingPathComponent("last-crash.txt"), encoding: .utf8) {
+            extra.append("")
+            extra.append("last exception:")
+            extra.append(crash)
+        }
+        if let summaries = try? String(contentsOf: dir.appendingPathComponent("metricKit.txt"), encoding: .utf8),
+           !summaries.isEmpty {
+            extra.append("")
+            extra.append("MetricKit summaries:")
+            extra.append(summaries)
+        }
+        extra.append("")
+        extra.append("last result: \(prefs.last)")
+        extra.append("timing: \(prefs.timing)")
+        return extra
+    }
+
+    private func exportDiagnostics() {
+        if let url = DiagnosticsReport.export(extra: reportExtra()) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            prefs.feedback = "Report saved to Desktop — attach it to a GitHub issue"
+        } else {
+            prefs.feedback = "Could not write the report to Desktop"
+        }
+    }
+
+    private func copyDiagnostics() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(DiagnosticsReport.build(extra: reportExtra()), forType: .string)
+        prefs.feedback = "Report copied to clipboard"
     }
 
     private func login() {
@@ -789,6 +872,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ note: Notification) {
         discard()
         pressure.stop()
+        if let sentinel { try? FileManager.default.removeItem(at: sentinel) }
+        MXMetricManager.shared.remove(self)
         permissionTimer?.invalidate()
         permissionTimer = nil
         keys.stop()

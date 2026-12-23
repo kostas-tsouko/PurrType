@@ -46,6 +46,7 @@ The private remote is configured at github.com/kostas-tsouko/PurrType (created w
 | Speech.swift, Capture.swift, Packets.swift | Voxtral streaming, resampling, queue handling |
 | Engine.swift, MemoryPressure.swift, CloudSpeech.swift | Engine modes (on-device / auto / cloud skeleton), memory-pressure monitor, cloud stub |
 | Island.swift, Motion.swift, Bubble.swift, Views.swift | Animation, fallback and settings |
+| DiagnosticsReport.swift | Opt-in diagnostics report export (system info, never transcript content) |
 
 ## Test the ChatGPT desktop app
 
