@@ -1,6 +1,7 @@
 # PurrType architecture reference
 
 Deeper companion to `AGENTS.md`. Read `AGENTS.md` first.
+Machine-specific notes (paths, keys, signing) live in `docs/ENVIRONMENT.md`.
 
 ## 1. Audio → transcript
 
@@ -46,6 +47,11 @@ The earlier Markdown/XML formatters were purged in the Dec 2026 dead-code
 cleanup (recoverable from git history). The app exposes only Clean and
 Verbatim.
 
+Limitations: conservative local rules cannot always distinguish fillers
+from meaningful interjections or infer sentence boundaries in unpunctuated
+run-ons. Keep uncertain words and boundaries as dictated; Verbatim is the
+exact-literal option.
+
 ## 3. Delivery
 
 - `Destination.focused()` inspects the focused element via Accessibility;
@@ -73,25 +79,29 @@ Verbatim.
 
 ## 4. Testing map
 
-- `test.sh` concatenation order: `Clean, FinalText, SlopScore,
-  Packets, DictationStream, SessionFlow, Capture, Motion, Vocabulary,
-  PastePolicy` + `test.swift` + `Tests/*.swift` (alphabetical:
-  Evaluation, Formatting, ReliabilityTests). Top-level code runs in that
-  order; keep new test files free of name collisions with earlier files.
-- `Tests/Evaluation.swift` — `evalCases` array of
-  `(category, input, expected)`; runner prints pass/fail per case,
-  outcome distribution, fallback rate, unnecessary-formatting count,
-  avg/max format time, and a long-prompt timing check. Add cases for every
-  behavior change; keep 100% passing and review mismatches manually.
+- `test.sh` concatenation order: `Clean, FinalText, SlopScore, Packets,
+  DictationStream, SessionFlow, Capture, Motion, Vocabulary, PastePolicy,
+  Engine` + `test.swift` + `Tests/*.swift` (alphabetical: DiagnosticsTests,
+  EngineTests, ProseCleanup, ReliabilityTests), then a second pass of
+  `Clean, FinalText, Vocabulary` + `Tests/ProseCleanup.swift`. Top-level
+  code runs in that order; keep new test files free of name collisions
+  with earlier files.
+- `test.swift` — unit fixtures for cleanup and validation (precondition
+  style, exact expected strings).
+- `Tests/ProseCleanup.swift` — production cleanup behavior. Review every
+  mismatch by hand — do not blindly fit expectations to output. The
+  pre-purge 99-case formatter dataset lives on in git history.
 - `Tests/ReliabilityTests.swift` — `MockStream` substitutes the MLX
   session to test packetizing, early EOS, replay, cancellation, session
   ordering, clipboard guard without audio hardware.
 - `Tests/EngineTests.swift` — the `EngineRouter.decide` decision table
   (modes × consent × pressure × cloud readiness), pure logic, runs in both
   test.sh branches.
-- Real-model checks: `say -o /tmp/x.aiff "text"` then transcribe via a
-  temporary probe target (see git history `c885853` era notes) — remove
-  the probe target and restore `Package.swift` afterwards.
+- `Tests/DiagnosticsTests.swift` — diagnostics ring buffer checks.
+- Real-audio checks: synthesize with `say -o /tmp/x.aiff "text"`
+  (optionally `afconvert` to 16 kHz WAV) and transcribe through the cloud
+  API or a temporary probe script piped into `xcrun swift -`; keep probes
+  in /tmp, out of the repo.
 
 ## 5. Performance budget (M1, 8 GB)
 
@@ -102,7 +112,7 @@ Verbatim.
   diagonal (thousands of states).
 - Do not add model calls to the formatting path; do not log transcripts.
 
-## 6. Transcription engine routing (skeleton)
+## 6. Transcription engine routing
 
 - Modes: `local` (default), `auto`, `cloud` — UserDefaults `engineMode`;
   Auto consent answer in `cloudConsent`
@@ -122,11 +132,11 @@ Verbatim.
   `mistral-api-key`), written by the Settings key field
   (`saveKey`/`clearKey`/`hasStoredKey`). Finder launches never inherit
   shell env, so distributed builds use the Keychain entry.
-- Explicit `cloud` mode unloads the on-device model (`Speech.unload()`, ~3 GB
-  freed); a failed cloud take reloads on demand and falls back automatically
-  with a Settings feedback note. Auto mode keeps the model loaded until the
-  real cloud engine lands (the stub always fails, so unloading would force a
-  reload per take).
+- Explicit `cloud` mode unloads the on-device model (`Speech.unload()`,
+  ~3 GB freed); a failed cloud take reloads on demand and falls back
+  automatically with a Settings feedback note. Auto mode keeps the local
+  model loaded so the fallback is instant; unloading it after a successful
+  cloud take is a future refinement.
 - `CloudSpeech.dictate` implements the realtime WebSocket protocol (verified
   against the live API, December 2026): TEXT frames only — the server ignores
   binary frames; `session.update` carries `audio_format` pcm_s16le at 16 kHz,
@@ -154,3 +164,62 @@ Verbatim.
   permission states, engine state, timing stats and the ring into a report;
   Export writes it to the Desktop, Copy puts it on the clipboard. Explicit
   user action only; never transcript content or audio.
+
+## 8. Cloud AI polish (opt-in)
+
+- Settings toggle `cloudPolish` (default false), shown only in cloud engine
+  mode; never applies in verbatim mode or local engine mode.
+- `CloudPolisher.swift` rewrites the cleaned transcript via
+  `mistral-small-latest` chat completions (POST
+  `https://api.mistral.ai/v1/chat/completions`, 30 s timeout, silent
+  failure → Clean output). System prompt: conservative editing, remove at
+  most 10% of the words, band-matched "keep at least N% of the original
+  words unchanged", never change or remove numbers, names or negations,
+  plus 3 few-shot messages (2 rewrites + 1 leave-unchanged).
+- The rewrite replaces the Clean output only if ALL gates pass:
+  `ContentCheck.coverage` (unique content words) ≥ band gate,
+  `LiteralText.preservesLiterals`, and `ContentCheck.protectedFactsIntact`
+  — all-or-nothing survival of every number (digits + number words
+  normalized, "three" = "3"), negation and mid-sentence capitalized name.
+- Prompt instructions steer but the local gates enforce — models cannot
+  count reliably (measured: the retention instruction improved heavy-slop
+  coverage 0.688 → 0.875). Both are needed.
+
+## 9. Slop bands (SlopScore.swift)
+
+Local deterministic text scanning, runs solely in cloud mode to decide
+whether the cloud polish call is worth its cost:
+
+- Score = min(1, 0.30·filler + 0.40·marker + 0.15·repetition + 0.15·runOn);
+  guard: fewer than 8 words → score 0.
+- Features: hesitation fillers (um, uh, ähm, eh, hm, erm, ah, okay…),
+  tangent/hedging markers ("so like", "honestly", "i think",
+  "and then we'll see"…), repeated 3-word shingles, run-on length.
+- Bands: normal (<0.25) → no cloud text call, Clean output only;
+  little (0.25–0.45) → polish at 0.90 coverage gate; heavy (≥0.45) →
+  polish at 0.70 gate (user-chosen; 65% was considered and rejected —
+  meaning loss becomes routine at that retention).
+- Thresholds tuned on real passages Dec 2026; Diagnostics logs
+  band+score+coverage for retuning from real usage.
+
+## 10. Product decisions (recorded Dec 2026)
+
+- **Tiers:** one codebase, two builds. Free target (public repo at
+  showcase time): local model, custom keywords, conservative cleanup,
+  cloud mode with the user's own Mistral key (Keychain field in Settings).
+  Pro target (private): themes/cats, more languages, longer takes, and
+  embedded cloud access for non-programmers — which requires a proxy
+  server holding the Mistral key with per-user licenses and caps; never
+  embed a raw key in a shipped binary. Repo split (public core+free /
+  private pro) happens at showcase time; until then both targets live in
+  this private repo.
+- **Privacy posture** (see PRIVACY.md): audio RAM-only, never disk;
+  transcripts RAM + system clipboard; voice keywords stay plaintext in
+  UserDefaults (keep + disclose — user choice, low-sensitivity data,
+  FileVault recommended); API key in Keychain; diagnostics metrics-only,
+  exported only on explicit user action.
+- **No Smart formatter:** A/B evals (blind judges, order-swapped) showed
+  no defensible answer-quality win from prompt structuring; all
+  Smart/Markdown/XML formatter code was purged (recoverable from git
+  history). Do not rebuild it. Sell: fast local dictation, clean readable
+  text, privacy — never claim answer-quality or token-savings gains.
