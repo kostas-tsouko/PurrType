@@ -280,3 +280,33 @@ let fillerFinal = FinalText.prepare(raw: "hey, you know, can you send me the rep
 precondition(fillerFinal.text == "Hey can you send me the report" && !fillerFinal.usedRaw,
              "Filler drop rejected by validation: \(fillerFinal.text)")
 print("Mid-sentence filler checks passed.")
+
+// Function-word de-stutter: allow-listed words only, runs collapse, emphasis
+// and legitimate duplicates preserved, validation keeps its teeth.
+let stutterCases = [
+    ("the the button is broken", "The button is broken"),
+    ("the the the button", "The button"),
+    ("i i think we we should go", "I think we should go"),
+    ("dont dont change the api", "Don't change the api"),
+    ("don't don't change the api", "Don't change the api"),
+    ("it was really really good", "It was really really good"),
+    ("i know that that button is broken", "I know that that button is broken"),
+    ("i had had enough of the the noise", "I had had enough of the noise"),
+    ("Okay, please please keep the API.", "Okay, please please keep the API.")
+]
+for (input, expected) in stutterCases {
+    let output = DictationFormat.render(input, mode: "clean")
+    precondition(output == expected, "De-stutter for \(input) → \(output)")
+    precondition(DictationFormat.render(input, mode: "verbatim") == input)
+}
+let stutterFinal = FinalText.prepare(raw: "the the button is broken", mode: "clean", vocabulary: Vocabulary([]))
+precondition(stutterFinal.text == "The button is broken" && !stutterFinal.usedRaw)
+let stutterSub = FinalText.prepare(raw: "dont dont change the api", mode: "clean", vocabulary: Vocabulary([]))
+precondition(stutterSub.text == "Don't change the api" && !stutterSub.usedRaw)
+let dropContent = FinalText.prepare(raw: "the button is broken", mode: "smart", vocabulary: Vocabulary([]),
+                                    formatter: { _,_ in "the is broken" })
+precondition(dropContent.usedRaw, "content-word drop must be rejected")
+let dropBoth = FinalText.prepare(raw: "the the button", mode: "smart", vocabulary: Vocabulary([]),
+                                 formatter: { _,_ in "button" })
+precondition(dropBoth.usedRaw, "dropping both copies must be rejected")
+print("Function-word de-stutter checks passed.")

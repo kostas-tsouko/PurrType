@@ -82,7 +82,14 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
    smart and clean modes: unambiguous contractions ("dont" → "don't"),
    standalone "i" → "I", sentence-start capitalization (text start and
    after `. `/`!`/`?`, never after newlines — section payloads keep their
-   dictated case), spacing before punctuation. Token-changing fixes are
+   dictated case), spacing before punctuation, and function-word de-stutter
+   ("the the" → "the", runs collapse). De-stutter uses an allow-list
+   (`GrammarPolish.stutterWords` / `isStutterWord`, apostrophe-normalized);
+   content-word repeats ("really really"), legitimate duplicates ("that
+   that", "had had") and emphasis ("yes yes", "please please") are never
+   touched. `ContentCheck` honors de-stutter positionally (pair + run
+   rules, substitution-aware) — dropping a lone word or all copies of a
+   run still fails validation. Token-changing fixes are
    recorded as `FormatPlan.substitutions` (lowercased token → token) which
    `ContentCheck` honors positionally; capitalization is invisible to the
    lowercased token comparison. Ambiguous forms ("its", "lets") and

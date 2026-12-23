@@ -273,6 +273,33 @@ enum DictationFormat {
 // changing fixes are recorded as plan substitutions for ContentCheck;
 // capitalization is invisible to the lowercased token comparison.
 enum GrammarPolish {
+    // Function words whose immediate duplication is a speech stutter, never
+    // emphasis or grammar. Content words ("really really") and legitimate
+    // duplicates ("that that", "had had") are deliberately absent, and so are
+    // emphasis words ("yes yes", "please please", "so so", "well well").
+    static let stutterWords: Set<String> = [
+        "the","a","an","is","are","was","were","be","been","being",
+        "to","of","and","or","but","if","then","than","when","what","who",
+        "in","on","at","for","with","from","by",
+        "it","this","these","those","i","we","you","he","she","they",
+        "my","your","our","his","her","their","its",
+        "have","has","do","does","did","not","just",
+        "can","could","will","would","should","may","might","must",
+        // Apostrophe-less contraction forms ("dont dont" → "don't").
+        "dont","cant","wont","doesnt","didnt","isnt","arent","wasnt","werent",
+        "havent","hasnt","hadnt","couldnt","shouldnt","wouldnt",
+        "im","ive","thats","whats","youre","youve","weve","theyre","theyve"
+    ]
+
+    // Membership test shared by the de-stutter pass and ContentCheck:
+    // lowercased, apostrophes stripped, so "don't" and "dont" agree.
+    static func isStutterWord(_ word:String) -> Bool {
+        let normalized = word.lowercased()
+            .replacingOccurrences(of:"'",with:"")
+            .replacingOccurrences(of:"’",with:"")
+        return stutterWords.contains(normalized)
+    }
+
     private static let contractions: [String:String] = [
         "dont":"don't","cant":"can't","wont":"won't","doesnt":"doesn't","didnt":"didn't",
         "isnt":"isn't","arent":"aren't","wasnt":"wasn't","werent":"weren't",
@@ -285,6 +312,24 @@ enum GrammarPolish {
     static func apply(_ text:String) -> (text:String, substitutions:[String:String]) {
         var s = text.replacingOccurrences(of:#"(?<=\S)[ \t]{2,}"#,with:" ",options:.regularExpression)
         s = s.replacingOccurrences(of:#"([\p{L}\p{N}])[ \t]+([,;:.!?])"#,with:"$1$2",options:.regularExpression)
+        // Immediate function-word stutters ("the the" → "the"), keeping the
+        // first occurrence's casing. Repeats until stable for triple stutters.
+        do {
+            let re = try! NSRegularExpression(pattern:#"(?i)(?<![\p{L}'’])([\p{L}'’]+)[ \t]+\1(?![\p{L}'’])"#)
+            for _ in 0..<4 {
+                let ns = s as NSString
+                let modified = NSMutableString(string:s)
+                var changed = false
+                for m in re.matches(in:s,range:NSRange(location:0,length:ns.length)).reversed() {
+                    let word = ns.substring(with:m.range(at:1))
+                    guard isStutterWord(word) else { continue }
+                    modified.replaceCharacters(in:m.range,with:word)
+                    changed = true
+                }
+                s = modified as String
+                if !changed { break }
+            }
+        }
         var substitutions = [String:String]()
         do {
             let keys = contractions.keys.sorted().joined(separator:"|")

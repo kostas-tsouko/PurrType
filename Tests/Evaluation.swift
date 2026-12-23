@@ -180,6 +180,14 @@ let evalCases: [(category:String, input:String, expected:String)] = [
      "It's really slow and hard to fix"),
     ("casual","do you know the way?","Do you know the way?"),
     ("casual","the guy you know called me","The guy you know called me"),
+    // Function-word de-stutter; emphasis and legitimate duplicates persist.
+    ("stutter","the the app crashes when i i open the settings page",
+     "The app crashes when I open the settings page"),
+    ("stutter","we we need to to fix the the login page and and dont dont change the backend",
+     "We need to fix the login page and don't change the backend"),
+    ("stutter","the the the button","The button"),
+    ("stutter","it it was really really good and and i i mean it",
+     "It was really really good and I mean it"),
 ]
 
 var evalFailures = [String]()

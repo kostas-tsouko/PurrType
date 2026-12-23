@@ -167,6 +167,21 @@ enum ContentCheck {
                let replacement = plan.substitutions[expected[i]], replacement == actual[j] {
                 stack.append((i+1,j+1))
             }
+            // One of two identical adjacent function words may be consumed
+            // (de-stutter), where the survivor may also carry a recorded
+            // substitution ("dont dont" → "don't"). Content-word repeats
+            // still fail validation.
+            if i+1 < expected.count && j < actual.count && expected[i] == expected[i+1]
+                && (expected[i] == actual[j] || plan.substitutions[expected[i]] == actual[j])
+                && GrammarPolish.isStutterWord(expected[i]) {
+                stack.append((i+2,j+1))
+            }
+            // Further identical tokens in the same stutter run ("the the the")
+            // may also be consumed; a lone token can never be dropped.
+            if i > 0 && i < expected.count && expected[i] == expected[i-1]
+                && GrammarPolish.isStutterWord(expected[i]) {
+                stack.append((i+1,j))
+            }
             if i < expected.count {
                 if i == 0 && startDrops.contains(expected[i]) { stack.append((i+1,j)) }
                 if i == 0 && expected.count >= 2 && expected[0] == "you" && expected[1] == "know" {
