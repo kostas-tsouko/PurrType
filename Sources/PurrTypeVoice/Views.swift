@@ -45,6 +45,36 @@ final class Preferences: ObservableObject {
     @Published var launch = false
 }
 
+// Consistent card container used across the setup window.
+private struct SetupCard<Content: View>: View {
+    let tint: Color
+    let opacity: Double
+    let content: Content
+    init(tint: Color = .purple, opacity: Double = 0.08, @ViewBuilder content: () -> Content) {
+        self.tint = tint
+        self.opacity = opacity
+        self.content = content()
+    }
+    var body: some View {
+        content
+            .padding(14)
+            .background(tint.opacity(opacity), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+private struct StatusPill: View {
+    let text: String
+    let systemImage: String
+    let color: Color
+    var body: some View {
+        Label(text, systemImage: systemImage)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(color.opacity(0.12), in: Capsule())
+    }
+}
+
 struct Setup: View {
     @ObservedObject var prefs: Preferences
     @AppStorage("toggle") var toggle = false
@@ -60,154 +90,229 @@ struct Setup: View {
     @AppStorage("reduced") var reduced = false
     @State private var showKeywords = false
     @State private var showAdvanced = false
+
+    private var autoPasteReady: Bool { prefs.accessibility && prefs.postEvents }
+
     var body: some View {
         ScrollView {
-        VStack(alignment:.leading, spacing:10) {
-            HStack {
-                Image(systemName:"cat.fill").font(.system(size:36)).foregroundStyle(.purple)
-                VStack(alignment:.leading, spacing:3) {
-                    Text("PurrType").font(.title.bold())
-                    Text("Mistral Voxtral  •  English  •  On this Mac").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                if prefs.loading || !prefs.modelReady {
+                    Text(prefs.status).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                if prefs.loading { ProgressView().controlSize(.small) }
-                else if !prefs.modelReady { Button("Retry") { prefs.retry?() } }
+                // Permission UI appears only while something is actually missing.
+                if !prefs.microphone { microphoneCard }
+                else if !autoPasteReady { autoPasteCard }
+                else { readyLine }
+                shortcutCard
+                textModeRow
+                pasteEverywhereRow
+                Divider()
+                DisclosureGroup("Voice keywords", isExpanded: $showKeywords) {
+                    WordEditor(prefs: prefs).padding(.top, 8)
+                }
+                DisclosureGroup("Advanced", isExpanded: $showAdvanced) { advancedContent }
+                Divider()
+                bottomBar
             }
-            Text(prefs.status).font(.callout).lineLimit(3).fixedSize(horizontal:false, vertical:true)
-            VStack(alignment:.leading, spacing:9) {
+            .padding(20)
+            .frame(width: 440)
+        }
+        .tint(.purple)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "cat.fill").font(.system(size: 34)).foregroundStyle(.purple)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("PurrType").font(.title2.bold())
+                Text("Voxtral dictation · private · on this Mac")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if prefs.loading {
+                ProgressView().controlSize(.small)
+            } else if !prefs.modelReady {
+                Button("Retry") { prefs.retry?() }.controlSize(.small)
+            } else if prefs.microphone && autoPasteReady {
+                StatusPill(text: "Ready", systemImage: "checkmark.circle.fill", color: .green)
+            } else {
+                StatusPill(text: "Setup", systemImage: "exclamationmark.circle.fill", color: .orange)
+            }
+        }
+    }
+
+    // MARK: State-driven setup cards
+
+    private var microphoneCard: some View {
+        SetupCard(tint: .orange, opacity: 0.10) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Microphone access needed", systemImage: "mic.fill").font(.headline)
+                Text("PurrType hears you only while you dictate. macOS will ask once.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Allow microphone") { prefs.voice?() }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+            }
+        }
+    }
+
+    private var autoPasteCard: some View {
+        SetupCard() {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(toggle ? "Press to start and stop" : "Hold to speak").font(.headline)
+                    Label("Auto-paste", systemImage: "keyboard").font(.headline)
                     Spacer()
-                    Picker("",selection:$prefs.alternate) {
+                    StatusPill(text: "Not set up", systemImage: "exclamationmark.circle.fill", color: .orange)
+                }
+                Text("Dictation works already: your text is copied and you press ⌘V. Turn on auto-paste to type it for you.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if !prefs.accessibility {
+                    Button("Enable auto-paste") { prefs.access?() }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                    Text("macOS will ask for Accessibility access. If PurrType is already listed there, remove the old entry first.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Button("Allow keyboard events") { prefs.postAccess?() }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                    Text("macOS asks separately for posting keys, which the ⌘V fallback needs. Choose Allow.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 16) {
+                    Button("Recheck") { prefs.checkAccess?() }.controlSize(.small)
+                    Button("Show app in Finder") { prefs.reveal?() }.controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var readyLine: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Text("Auto-paste ready — click any text field and speak")
+                .font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button("Test") { prefs.pasteTest?() }.controlSize(.small).disabled(review)
+        }
+    }
+
+    // MARK: Always-visible core controls
+
+    private var shortcutCard: some View {
+        SetupCard(tint: .purple, opacity: 0.10) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(prefs.shortcut).font(.system(.title3, design: .monospaced).bold())
+                    Spacer()
+                    Picker("", selection: $prefs.alternate) {
                         Text("⌃ ⌥ Space").tag(false)
                         Text("⌃ ⇧ D").tag(true)
-                    }.labelsHidden().frame(width:142)
+                    }.labelsHidden().frame(width: 142)
                 }
-                Text(prefs.shortcutOK ? "Place your cursor in Notes. Speak when the kitten appears. Escape cancels." : "Shortcut unavailable. Pick the other shortcut or use the menu bar.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Toggle("Tap to start, tap again to stop",isOn:$toggle)
-            }.padding(14).background(Color.purple.opacity(0.10),in:RoundedRectangle(cornerRadius:14))
+                Text(toggle ? "Press once to start, again to stop" : "Hold to speak, release to stop")
+                    .font(.callout)
+                Text(prefs.shortcutOK ? "Click into a text field first · Esc cancels"
+                                     : "Shortcut unavailable — pick the other one or use the menu bar")
+                    .font(.caption)
+                    .foregroundStyle(prefs.shortcutOK ? Color.secondary : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Toggle("Tap to start, tap again to stop", isOn: $toggle).font(.callout)
+            }
+        }
+    }
+
+    private var textModeRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Text mode")
+                Text("Text mode").font(.callout.weight(.semibold))
                 Spacer()
-                Picker("",selection:$formatMode) {
+                Picker("", selection: $formatMode) {
                     Text("Smart").tag("smart")
                     Text("Clean").tag("clean")
                     Text("Verbatim").tag("verbatim")
-                }.labelsHidden().pickerStyle(.segmented).frame(width:260)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 240)
             }
-            Text("Smart structures prompts and fixes small grammar slips. Clean tidies text and grammar. Verbatim keeps every word exactly as spoken.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Text("Smart structures prompts · Clean tidies up · Verbatim keeps every word")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var pasteEverywhereRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Auto-paste everywhere", isOn: $pasteEverywhere)
+            Text("For apps PurrType can't verify, like web chats. Terminals and password fields are always refused.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Advanced
+
+    private var advancedContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Microphone",systemImage:"mic.fill")
+                Text("Recognition").font(.callout)
                 Spacer()
-                Button(prefs.microphone ? "Allowed" : "Enable") { prefs.voice?() }.disabled(prefs.microphone)
+                Picker("", selection: $balanced) {
+                    Text("Fast").tag(false)
+                    Text("Balanced").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
             }
-            VStack(alignment:.leading,spacing:9) {
-                HStack {
-                    Label("Automatic paste",systemImage:"keyboard").font(.headline)
-                    Spacer()
-                    if prefs.accessibility && prefs.postEvents {
-                        Label("Ready",systemImage:"checkmark.circle.fill").foregroundStyle(.green).font(.caption)
-                    } else {
-                        Label("Needs access",systemImage:"exclamationmark.circle.fill").foregroundStyle(.orange).font(.caption)
-                    }
+            Toggle("Batch queued audio after Stop",
+                   isOn: Binding(get: { !legacyBatches }, set: { legacyBatches = !$0 }))
+            Toggle("Restore my old clipboard after paste", isOn: $restoreClipboard)
+            Text("Off: the transcript stays on the clipboard (instant paste). On: your previous clipboard content is restored, with a short wait.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle("Try native typing before Paste", isOn: $nativeFirst)
+            Toggle("Always show copy bubble (disable typing and paste)", isOn: $review)
+            Toggle("Reduce motion", isOn: $reduced)
+            Toggle("Open at login", isOn: Binding(get: { prefs.launch }, set: { _ in prefs.login?() }))
+            SetupCard() {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("ChatGPT desktop", systemImage: "text.bubble").font(.headline)
+                    Picker("Paste method", selection: $chatRoute) {
+                        Text("Edit menu").tag("menu")
+                        Text("⌘V").tag("keys")
+                        Text("Native").tag("native")
+                    }.pickerStyle(.segmented)
+                    Toggle("Allow ChatGPT to paste when the field is hidden", isOn: $chatContainer)
+                    Text("For “No focused control”, AXGroup or AXWebArea. Only the same active ChatGPT window can receive Paste. Check your cursor first. This can replace a selection or paste into another control. Avoid terminals and private fields.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(spacing:16) {
-                    Label("Accessibility",systemImage:prefs.accessibility ? "checkmark.circle.fill" : "xmark.circle")
-                        .foregroundStyle(prefs.accessibility ? Color.green : Color.secondary)
-                    Label("Keyboard events",systemImage:prefs.postEvents ? "checkmark.circle.fill" : "xmark.circle")
-                        .foregroundStyle(prefs.postEvents ? Color.green : Color.secondary)
-                }.font(.caption)
-                if !prefs.accessibility {
-                    Text("Open Accessibility. If PurrType is already enabled, remove the old entry, add the current app and reopen it.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    HStack {
-                        Button("Open access settings") { prefs.access?() }
-                        Button("Show app") { prefs.reveal?() }
-                        Spacer()
-                        Button("Recheck") { prefs.checkAccess?() }
-                    }.controlSize(.small)
-                } else if !prefs.postEvents {
-                    Text("Accessibility is on. macOS asks separately for posting keys, which the ⌘V fallback needs. Choose Allow when macOS prompts.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    HStack {
-                        Button("Allow keyboard events") { prefs.postAccess?() }.buttonStyle(.borderedProminent)
-                        Spacer()
-                        Button("Recheck") { prefs.checkAccess?() }
-                    }.controlSize(.small)
-                }
-                HStack {
-                    Button("Test auto-paste") { prefs.pasteTest?() }.disabled(!prefs.accessibility || review)
-                    Text("Switch to a blank note within 3 seconds.").font(.caption).foregroundStyle(.secondary)
-                }.controlSize(.small)
-            }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
-            Toggle("Auto-paste everywhere (⌘V fallback)",isOn:$pasteEverywhere)
-            Text("When no field can be verified, pastes into the app you started in (⌘V, or Edit → Paste when keyboard events are off). Can replace a selection; terminals and password apps are always refused.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false, vertical:true)
-            Text("Audio stays on this Mac. The transcript stays on your clipboard so you can paste it again.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Toggle("Restore my old clipboard after paste",isOn:$restoreClipboard)
-            Text("Off (default): the transcript stays on the clipboard and paste is instant — you can paste it again anywhere. On: your previous clipboard content is restored after each paste, with a short wait.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Divider()
-            DisclosureGroup("Voice keywords",isExpanded:$showKeywords) {
-                WordEditor(prefs:prefs).padding(.top,6)
             }
-            DisclosureGroup("Advanced",isExpanded:$showAdvanced) {
-                VStack(alignment:.leading,spacing:10) {
-                    HStack {
-                        Text("Recognition")
-                        Spacer()
-                        Picker("",selection:$balanced) {
-                            Text("Fast").tag(false)
-                            Text("Balanced").tag(true)
-                        }.labelsHidden().pickerStyle(.segmented).frame(width:190)
-                    }
-                    Toggle("Batch queued audio after Stop",isOn:Binding(get:{ !legacyBatches },set:{ legacyBatches = !$0 }))
-                    if !prefs.timing.isEmpty {
-                        Text(prefs.timing).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
-                    }
-                    VStack(alignment:.leading,spacing:8) {
-                        Label("ChatGPT desktop",systemImage:"text.bubble").font(.headline)
-                        Picker("Paste method",selection:$chatRoute) {
-                            Text("Edit menu").tag("menu")
-                            Text("⌘V").tag("keys")
-                            Text("Native").tag("native")
-                        }.pickerStyle(.segmented)
-                        Toggle("Allow ChatGPT to paste when the field is hidden",isOn:$chatContainer)
-                        Text("For “No focused control”, AXGroup or AXWebArea. Only the same active ChatGPT window can receive Paste. Check your cursor first. This can replace a selection or paste into another control. Avoid terminals and private fields.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
-                    Toggle("Try native typing before Paste",isOn:$nativeFirst)
-                    Toggle("Always show copy bubble (disable typing and paste)",isOn:$review)
-                    Toggle("Reduce motion",isOn:$reduced)
-                    Toggle("Open at login",isOn:Binding(get:{ prefs.launch },set:{ _ in prefs.login?() }))
-                    DisclosureGroup("Smart formatting examples") {
-                        VStack(alignment:.leading,spacing:6) {
-                            Text("Task colon Fix login. Constraints colon Keep OAuth. Output format colon A diff.")
-                            Text("Current behavior colon Nothing happens. Expected behavior colon Paste once.")
-                            Text("Checklist colon First build then run tests.")
-                            Text("Bullet point Swift. Bullet point React.")
-                        }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    }
-                    if !prefs.accessReport.isEmpty {
-                        Text(prefs.accessReport).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                    if !prefs.feedback.isEmpty { Text(prefs.feedback).font(.caption).foregroundStyle(.secondary) }
-                }.padding(.top,6)
+            DisclosureGroup("Smart formatting examples") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Task colon Fix login. Constraints colon Keep OAuth. Output format colon A diff.")
+                    Text("Current behavior colon Nothing happens. Expected behavior colon Paste once.")
+                    Text("Checklist colon First build then run tests.")
+                    Text("Bullet point Swift. Bullet point React.")
+                }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Divider()
-            HStack {
-                Text(prefs.last.isEmpty ? "4 min per take   •   Press Esc to discard" : prefs.last)
-                    .lineLimit(2).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                Spacer()
-                Button("Mic test • 5 sec") { prefs.test?() }.disabled(!prefs.modelReady || !prefs.microphone)
-                Button("Done") { NSApp.keyWindow?.orderOut(nil) }.buttonStyle(.borderedProminent)
+            if !prefs.timing.isEmpty {
+                Text(prefs.timing).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
-        }.padding(22).frame(width:460)
-        }.tint(.purple)
+            if !prefs.accessReport.isEmpty {
+                Text(prefs.accessReport).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if !prefs.feedback.isEmpty {
+                Text(prefs.feedback).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    // MARK: Bottom bar
+
+    private var bottomBar: some View {
+        HStack {
+            Text(prefs.last.isEmpty ? "Up to 4 min per take · Esc discards" : prefs.last)
+                .lineLimit(2).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Spacer()
+            Button("Mic test") { prefs.test?() }
+                .disabled(!prefs.modelReady || !prefs.microphone).controlSize(.small)
+            Button("Done") { NSApp.keyWindow?.orderOut(nil) }.buttonStyle(.borderedProminent)
+        }
     }
 }
-
