@@ -697,7 +697,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         }
         let recognized = now
         rawRecovery = output.text
-        let mode = defaults.string(forKey:"formatMode") ?? "smart"
+        var mode = defaults.string(forKey:"formatMode") ?? "smart"
+        if mode == "smart", defaults.bool(forKey:"promptBooster") { mode = "smart-boost" }
         guard !output.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
             endSession()
             prefs.last = interrupted ? "Microphone interrupted" : "No speech detected"

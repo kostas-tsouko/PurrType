@@ -99,6 +99,7 @@ struct Setup: View {
     @AppStorage("pasteEverywhere") var pasteEverywhere = false
     @AppStorage("restoreClipboardAfterPaste") var restoreClipboard = false
     @AppStorage("formatMode") var formatMode = "smart"
+    @AppStorage("promptBooster") var promptBooster = false
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
     @State private var showKeywords = false
@@ -252,6 +253,9 @@ struct Setup: View {
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 240)
             }
             Text("Smart structures prompts · Clean tidies up · Verbatim keeps every word")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle("Prompt booster", isOn: $promptBooster).font(.callout)
+            Text("XML section tags + a reasoning nudge for AI chat boxes — adds one sentence you didn't dictate")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

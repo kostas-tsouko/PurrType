@@ -289,7 +289,7 @@ enum DictationFormat {
     static func renderPlan(_ input:String, mode:String) -> (text:String, plan:FormatPlan) {
         if mode == "verbatim" { return (input.trimmingCharacters(in:.whitespacesAndNewlines), FormatPlan()) }
         var plan = FormatPlan()
-        let text = LiteralText.transform(input,commands:mode == "smart") { masked in
+        let text = LiteralText.transform(input,commands:mode.hasPrefix("smart")) { masked in
             let rendered = renderPlain(masked,mode:mode)
             let polished = GrammarPolish.apply(rendered.text)
             plan = rendered.plan
@@ -302,7 +302,8 @@ enum DictationFormat {
     private static func renderPlain(_ input:String, mode:String) -> (text:String, plan:FormatPlan) {
         if mode == "verbatim" { return (input.trimmingCharacters(in:.whitespacesAndNewlines), FormatPlan()) }
         let base = clean(input)
-        guard mode == "smart" else { return (base, FormatPlan()) }
+        guard mode.hasPrefix("smart") else { return (base, FormatPlan()) }
+        let boost = mode.hasSuffix("-boost")
         if base.contains("\n") {
             let rows = base.components(separatedBy:"\n")
             if rows.count >= 2, rows[0].hasPrefix("1. "),
@@ -342,7 +343,18 @@ enum DictationFormat {
            let implicit = listCore("First, " + s, implicit:true) { return (implicit, FormatPlan()) }
         // And-chain enumerations keep the bare-list style, before semantic sections.
         if let chain = andChain(s) { return (chain, FormatPlan()) }
-        if let semantic = PromptStructure.render(s) { return (semantic.text, semantic.plan) }
+        if let semantic = PromptStructure.render(s, xml: boost) {
+            guard boost else { return (semantic.text, semantic.plan) }
+            // Prompt booster: evidence-backed practices from vendor docs and
+            // benchmarking research — XML section tags plus one explicit
+            // reasoning / output-format nudge. The nudge is recorded as a
+            // plan addition so content validation allows exactly this
+            // sentence and nothing else.
+            var plan = semantic.plan
+            let nudge = "Think step by step, then answer with clear sections addressing every point above."
+            plan.adds.append(nudge)
+            return (semantic.text + "\n\n" + nudge, plan)
+        }
         return (body(s), FormatPlan())
     }
 }

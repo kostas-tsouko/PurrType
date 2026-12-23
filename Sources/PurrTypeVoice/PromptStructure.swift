@@ -614,7 +614,7 @@ enum PromptStructure {
 
     // MARK: Rendering
 
-    static func render(_ text: String) -> Rendered? {
+    static func render(_ text: String, xml: Bool = false) -> Rendered? {
         // Instruction-injection probes stay verbatim: the formatter treats
         // dictated content as data and never restructures meta-instructions.
         if text.range(of: #"(?i)\b(ignore|disregard|forget)\b[^.!?]{0,40}\b(previous|prior|above|all)\b[^.!?]{0,20}\binstructions?\b|\bdo not answer\b|\bdon['’]t answer\b"#, options: .regularExpression) != nil {
@@ -703,7 +703,17 @@ enum PromptStructure {
                 blocks.append(group.prose.map { polished($0) }.joined(separator: " "))
                 continue
             }
-            plan.adds.append(section.title)
+            // XML mode wraps each section in tags (vendor prompt guidance:
+            // Anthropic trains Claude on XML, Mistral accepts Markdown or
+            // XML) instead of Markdown headings. Tags are recorded as plan
+            // additions so content validation allows exactly them.
+            let tag = section.title.lowercased().replacingOccurrences(of: " ", with: "-")
+            if xml {
+                plan.adds.append("<" + tag + ">")
+                plan.adds.append("</" + tag + ">")
+            } else {
+                plan.adds.append(section.title)
+            }
             let rendered = group.items.map { item -> String in
                 let body = stripTrailingConnectives(polished(item.text), plan: &plan)
                 if section.checklist { return "- [ ] " + body }
@@ -718,7 +728,11 @@ enum PromptStructure {
             } else {
                 content = rendered.joined(separator: " ")
             }
-            blocks.append("## " + section.title + "\n\n" + content)
+            if xml {
+                blocks.append("<" + tag + ">\n" + content + "\n</" + tag + ">")
+            } else {
+                blocks.append("## " + section.title + "\n\n" + content)
+            }
         }
         return Rendered(text: blocks.joined(separator: "\n\n"), plan: plan)
     }
