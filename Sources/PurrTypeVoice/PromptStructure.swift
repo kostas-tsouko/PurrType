@@ -9,6 +9,7 @@ struct FormatPlan {
     var substitutions: [String:String] = [:]  // lowercased token → lowercased token (grammar polish)
 }
 
+#if PURRTYPE_FORMATTER_EVAL
 // Semantic section detection over dictated sentences. Natural phrasing
 // ("I want you to act as…", "We have a slow checkout page", "Don't change
 // the API") is classified into prompt sections; explicit label grammar
@@ -107,7 +108,7 @@ enum PromptStructure {
         "commit","push","pull","clone","download","upload","import","export","convert","parse",
         "render","load","save","store","cache","fetch","inspect","examine","wait","try",
         "include","exclude","replace","insert","append","sort","filter","join","split","count",
-        "calculate","compute","generate","produce","display","highlight","simplify","clarify",
+        "extract","repeat","calculate","compute","generate","produce","display","highlight","simplify","clarify",
         "describe","summarize","summarise","outline","define","design","plan","prepare","organize",
         "organise","structure","format","edit","modify","adjust","correct","repair","solve",
         "resolve","address","focus","prioritize","prioritise","schedule","arrange","cancel",
@@ -151,7 +152,7 @@ enum PromptStructure {
     private static func startsImperative(_ prefix: String) -> Bool {
         let words = prefix.lowercased().split(separator: " ").map { String($0) }
         var index = 0
-        while index < words.count && connectives.contains(words[index]) { index += 1 }
+        while index < words.count && (connectives.contains(words[index]) || words[index] == "just") { index += 1 }
         guard index < words.count else { return false }
         let word = words[index]
         return verbs.contains(word) || word.hasPrefix("don") ||
@@ -207,6 +208,15 @@ enum PromptStructure {
     private static func splitRunOn(_ sentence: String) -> [String] {
         let wordCount = sentence.split(separator: " ").count
         guard wordCount > 14 else { return splitShortChain(sentence) }
+        // A speaker returning from an aside may qualify the instruction
+        // with "just". Keep that qualifier and the entire aside verbatim.
+        if let boundary = sentence.range(of: #"(?i)\bso (?:like )?(?=just \w+ )| (?=and look (?:i|we)\b)"#, options: .regularExpression) {
+            let tail = String(sentence[boundary.upperBound...])
+            if tail.lowercased().hasPrefix("and look ") || verbs.contains(firstWord(String(tail.dropFirst(5)))) {
+                let head = sentence[..<boundary.upperBound].trimmingCharacters(in: .whitespaces)
+                if !head.isEmpty { return splitRunOn(head) + splitRunOn(tail) }
+            }
+        }
         let cuts = [bestRunOnCut(in: sentence, coordinate: false),
                     bestRunOnCut(in: sentence, coordinate: true),
                     bestVerbChainCut(in: sentence)]
@@ -287,6 +297,9 @@ enum PromptStructure {
                 // space, so the right piece keeps its "and …" connective.
                 let cut = coordinate ? sentence.index(after: r.lowerBound) : r.lowerBound
                 if boundaryOK && prefixWords.count >= 4 && !endsWithAnd {
+                    if !coordinate, prefix.lowercased().hasSuffix(" and please") {
+                        return sentence.index(r.lowerBound, offsetBy: -"and please".count)
+                    }
                     if best == nil || cut < best! { best = cut }
                     break
                 }
@@ -311,7 +324,7 @@ enum PromptStructure {
     private static let constraintCue = try! NSRegularExpression(pattern:
         #"(?i)^(make sure (?:you )?)?(don['’]t|dont|do not|never|avoid|must not|should not|shouldn['’]t|shouldnt|cannot|can't|cant|couldnt|wouldnt|won't|wont|without)\b"#)
     private static let expectedBehaviorCue = try! NSRegularExpression(pattern:
-        #"(?i)^i expected (?:\w+ )?to\b"#)
+        #"(?i)^i expected\b"#)
     private static let mustNotCue = try! NSRegularExpression(pattern:
         #"(?i)\b(?:must|should) not\b"#)
 
@@ -502,6 +515,11 @@ enum PromptStructure {
         // 8. Context and background.
         if contextCues.contains(where: { starts(with: $0, in: work) }) { return accept(.context, work) }
 
+        // "Look I ..." introduces commentary, even if it mentions a bug.
+        if work.range(of: #"(?i)^look (?:i|we)\b"#, options: .regularExpression) != nil { return result }
+        if starts(with: "just ", in: work), verbs.contains(firstWord(String(work.dropFirst(5)))) {
+            return accept(.tasks, work)
+        }
         // 9. Imperative tasks.
         if verbs.contains(firstWord(work)) { return accept(.tasks, work) }
 
@@ -517,6 +535,9 @@ enum PromptStructure {
             return accept(.expectedBehavior, work)
         }
 
+        // A count introduces the issues and must not become issue number one.
+        if work.range(of: #"(?i)\b(?:has|have|are) (?:\d+|two|three|four|five|six|seven|eight|nine|ten) (?:problems|issues)[.:]?$"#,
+                      options: .regularExpression) != nil { return result }
         // 12. Problem statements.
         if containsProblem(work) { return accept(.issues, work, problemCue: true) }
 
@@ -585,31 +606,6 @@ enum PromptStructure {
         s = DictationFormat.capital(s)
         if s.last.map({ !".?!…".contains($0) }) == true { s += "." }
         return s
-    }
-
-    // Trailing connective phrases left over from chain splits ("… and please.")
-    // are presentation, not content: consume them and record the drops so the
-    // validator allows exactly that change. Content words are never touched.
-    private static func stripTrailingConnectives(_ text: String, plan: inout FormatPlan) -> String {
-        var s = text
-        var period = ""
-        if s.hasSuffix(".") { period = "."; s = String(s.dropLast()) }
-        var dropped: [String] = []
-        while true {
-            guard let lastWord = s.split(separator: " ").last.map({ String($0) }),
-                  connectives.contains(lastWord.lowercased()) else { break }
-            var phrase = lastWord
-            s = String(s.dropLast(lastWord.count)).trimmingCharacters(in: .whitespaces)
-            if let prev = s.split(separator: " ").last.map({ String($0) }),
-               ["and", "or"].contains(prev.lowercased()) {
-                phrase = prev + " " + phrase
-                s = String(s.dropLast(prev.count)).trimmingCharacters(in: .whitespaces)
-            }
-            dropped.append(phrase)
-        }
-        guard !s.isEmpty else { return text }
-        for d in dropped { plan.drops.append(d) }
-        return s + period
     }
 
     // MARK: Rendering
@@ -715,7 +711,7 @@ enum PromptStructure {
                 plan.adds.append(section.title)
             }
             let rendered = group.items.map { item -> String in
-                let body = stripTrailingConnectives(polished(item.text), plan: &plan)
+                let body = polished(item.text)
                 if section.checklist { return "- [ ] " + body }
                 if section.bullets { return "- " + body }
                 return body
@@ -801,3 +797,5 @@ enum SpokenLayout {
         return tail.isEmpty ? output : output + "\n\n" + tail
     }
 }
+
+#endif

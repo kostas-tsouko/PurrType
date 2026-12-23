@@ -13,27 +13,48 @@ final class IslandView: NSView {
     let violet = NSColor(srgbRed: 0.74, green: 0.52, blue: 1, alpha: 1)
     let rose = NSColor(srgbRed: 1, green: 0.62, blue: 0.85, alpha: 1)
 
+    private static let catGrid = [
+        "..v.........v..",
+        "..vv.......vv..",
+        "..vpv.....vpv..",
+        "..vppvvvvvppv..",
+        ".vvvvvvvvvvvvv.",
+        ".vvvvvvvvvvvvv.",
+        ".vvkkvvvvvkkvv.",
+        "vvvwkvvvvvwkvvv",
+        "vvvkkvvvvvkkvvv",
+        "wwpvvvvkvvvvpww",
+        ".vvvvvkpkvvvvv.",
+        "wwvvvvvkvvvvvww",
+        "..vvvvvvvvvvv..",
+        "....vvvvvvv...."
+    ]
+
+    // Use the popup's pixel grid as a menu bar template so macOS can tint it
+    // for the active menu bar appearance. The eye and nose pixels are cutouts.
+    static func menuBarIcon(recording: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 20, height: 18), flipped: true) { _ in
+            NSColor.black.setFill()
+            for (row, line) in catGrid.enumerated() {
+                for (col, pixel) in line.enumerated() where pixel != "." && pixel != "k" {
+                    NSRect(x: CGFloat(col) + 2, y: CGFloat(row) + 2, width: 1, height: 1).fill()
+                }
+            }
+            if recording {
+                NSBezierPath(ovalIn: NSRect(x: 16, y: 0.5, width: 4, height: 4)).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = recording ? "PurrType recording" : "PurrType"
+        return image
+    }
+
     func cat(_ time: Double, happy: Bool, origin: NSPoint = NSPoint(x:18,y:11), size:CGFloat = 2, opacity:CGFloat = 1) {
-        let grid = [
-            "..v.........v..",
-            "..vv.......vv..",
-            "..vpv.....vpv..",
-            "..vppvvvvvppv..",
-            ".vvvvvvvvvvvvv.",
-            ".vvvvvvvvvvvvv.",
-            ".vvkkvvvvvkkvv.",
-            "vvvwkvvvvvwkvvv",
-            "vvvkkvvvvvkkvvv",
-            "wwpvvvvkvvvvpww",
-            ".vvvvvkpkvvvvv.",
-            "wwvvvvvkvvvvvww",
-            "..vvvvvvvvvvv..",
-            "....vvvvvvv...."
-        ]
         let colors: [Character:NSColor] = ["v": violet,"p":rose,"w":.white,"k":.black]
         // Keep the full ear silhouette anchored to the head during each blink.
         let blink = time.truncatingRemainder(dividingBy: 3.4) > 3.28
-        for (row,line) in grid.enumerated() {
+        for (row,line) in Self.catGrid.enumerated() {
             for (col,pixel) in line.enumerated() {
                 guard var color = colors[pixel] else { continue }
                 if (6...8).contains(row) && (blink || happy) {

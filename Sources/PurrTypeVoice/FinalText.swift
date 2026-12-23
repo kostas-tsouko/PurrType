@@ -18,7 +18,7 @@ enum LiteralText {
         return true
     }
 
-    static func transform(_ input:String, commands:Bool, _ render:(String)->String) -> String {
+    static func transform(_ input:String, commands:Bool, preserveSpokenLiterals:Bool = false, _ render:(String)->String) -> String {
         guard !input.contains("\u{e000}") else { return input }
         var values = [String]()
         var source = input
@@ -42,6 +42,7 @@ enum LiteralText {
         }
         mask(protected,paired:false)
         if commands { mask(pairs,paired:true) }
+        else if preserveSpokenLiterals { mask(pairs,paired:false) }
         var result = render(source)
         for i in values.indices.reversed() {
             let token = "\u{e000}\(i)\u{e001}"
@@ -67,12 +68,17 @@ struct FinalText {
     let usedRaw: Bool
     let outcome: FormatOutcome
 
-    static func prepare(raw:String, mode:String, vocabulary:Vocabulary,
+    static func prepare(raw:String, mode requestedMode:String, vocabulary:Vocabulary,
                         formatter:((String,String) throws -> String)? = nil) -> FinalText {
+        #if PURRTYPE_FORMATTER_EVAL
+        let mode = requestedMode
+        #else
+        let mode = DictationFormat.activeMode(requestedMode)
+        #endif
         if mode == "verbatim" {
             return FinalText(raw:raw,text:raw,usedRaw:false,outcome:.noFormatApplicable)
         }
-        let replaced = LiteralText.transform(raw,commands:false) { vocabulary.apply($0,mode:mode) }
+        let replaced = LiteralText.transform(raw,commands:false,preserveSpokenLiterals:mode == "cleanup") { vocabulary.apply($0,mode:mode) }
         let output: String
         let plan: FormatPlan
         do {
@@ -90,8 +96,15 @@ struct FinalText {
         guard !output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
             return FinalText(raw:raw,text:raw,usedRaw:true,outcome:.rawFallback)
         }
-        guard LiteralText.preservesLiterals(replaced,output),
-              ContentCheck.preserves(replaced,output,plan:plan) else {
+        #if PURRTYPE_FORMATTER_EVAL
+        let legacyPreserved = (mode != "smart-v4" || SmartV4.preserves(replaced, output, plan: plan)) &&
+            (mode != "smart-v3" || SmartV3.preserves(replaced, output, plan: plan)) &&
+            (mode != "smart-v2" || SmartV2.preserves(replaced, output, plan: plan))
+        #else
+        let legacyPreserved = true
+        #endif
+        guard legacyPreserved, LiteralText.preservesLiterals(replaced,output),
+              ContentCheck.preserves(replaced,output,plan:plan,cleanup:mode == "cleanup") else {
             return FinalText(raw:raw,text:raw,usedRaw:true,outcome:.rejectedByValidation)
         }
         return FinalText(raw:raw,text:output,usedRaw:false,
@@ -126,27 +139,29 @@ enum ContentCheck {
     private static let structuredDrops: [String] = ["and","it's","it’s","it is"]
     private static let startDrops: Set<String> = ["okay","ok","so","well","basically","um","uh","ah","erm"]
 
-    static func preserves(_ input:String, _ output:String, plan:FormatPlan = FormatPlan()) -> Bool {
+    static func preserves(_ input:String, _ output:String, plan:FormatPlan = FormatPlan(), cleanup:Bool = false) -> Bool {
         if input == output { return true }
         var source = input
         let result = output
         // The grocery lead-in rewrite is a fixed presentation rule of the
         // list path; mirror it on the source side before comparing.
-        if result.hasPrefix("Shopping list\n") {
+        if !cleanup && result.hasPrefix("Shopping list\n") {
             source = source.replacingOccurrences(
                 of:#"(?i)^.*?(?:following is the list|supermarket list|shopping list|grocery list|list of supermarket)[.:,]\s+"#,
                 with:"Shopping list ",options:.regularExpression)
         }
         // List markers are presentation; strip them before comparing tokens.
-        source = source.replacingOccurrences(of:#"(?m)^\d+\. "#,with:"",options:.regularExpression)
-        let stripped = result.replacingOccurrences(of:#"(?m)^\d+\. "#,with:"",options:.regularExpression)
+        if !cleanup {
+            source = source.replacingOccurrences(of:#"(?m)^\d+\. "#,with:"",options:.regularExpression)
+        }
+        let stripped = cleanup ? result : result.replacingOccurrences(of:#"(?m)^\d+\. "#,with:"",options:.regularExpression)
         let expected = tokens(source)
         let actual = tokens(stripped)
         guard expected.count * actual.count <= 4_000_000 else { return false }
         let structured = result.contains("\n") || result.contains("**") || result.contains("“") ||
             result.contains("\u{60}\u{60}\u{60}")
-        var drops = (globalDrops + plan.drops).map(tokens).filter { !$0.isEmpty }
-        if structured { drops += structuredDrops.map(tokens).filter { !$0.isEmpty } }
+        var drops = ((cleanup ? [] : globalDrops) + plan.drops).map(tokens).filter { !$0.isEmpty }
+        if !cleanup && structured { drops += structuredDrops.map(tokens).filter { !$0.isEmpty } }
         let adds = plan.adds.map(tokens).filter { !$0.isEmpty }
 
         // Graph reachability over (input index, output index): advance on equal
@@ -171,20 +186,20 @@ enum ContentCheck {
             // (de-stutter), where the survivor may also carry a recorded
             // substitution ("dont dont" → "don't"). Content-word repeats
             // still fail validation.
-            if i+1 < expected.count && j < actual.count && expected[i] == expected[i+1]
+            if !cleanup && i+1 < expected.count && j < actual.count && expected[i] == expected[i+1]
                 && (expected[i] == actual[j] || plan.substitutions[expected[i]] == actual[j])
                 && GrammarPolish.isStutterWord(expected[i]) {
                 stack.append((i+2,j+1))
             }
             // Further identical tokens in the same stutter run ("the the the")
             // may also be consumed; a lone token can never be dropped.
-            if i > 0 && i < expected.count && expected[i] == expected[i-1]
+            if !cleanup && i > 0 && i < expected.count && expected[i] == expected[i-1]
                 && GrammarPolish.isStutterWord(expected[i]) {
                 stack.append((i+1,j))
             }
             if i < expected.count {
-                if i == 0 && startDrops.contains(expected[i]) { stack.append((i+1,j)) }
-                if i == 0 && expected.count >= 2 && expected[0] == "you" && expected[1] == "know" {
+                if !cleanup && i == 0 && startDrops.contains(expected[i]) { stack.append((i+1,j)) }
+                if !cleanup && i == 0 && expected.count >= 2 && expected[0] == "you" && expected[1] == "know" {
                     stack.append((i+2,j))
                 }
                 for drop in drops where expected[i...].starts(with: drop) {

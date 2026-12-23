@@ -30,6 +30,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
     private let pressure = MemoryPressureMonitor()
     private let defaults = UserDefaults.standard
     private let bar = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    private lazy var idleBarIcon = IslandView.menuBarIcon(recording:false)
+    private lazy var recordingBarIcon = IslandView.menuBarIcon(recording:true)
     private let setup = NSWindow(contentRect:NSMakeRect(0,0,460,590),styleMask:[.titled,.closable],backing:.buffered,defer:false)
     private let island = IslandView(frame:NSMakeRect(0,0,250,50))
     private let panel = NSPanel(contentRect:NSMakeRect(0,0,250,50),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
@@ -69,6 +71,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        defaults.set(DictationFormat.activeMode(defaults.string(forKey:"formatMode")), forKey:"formatMode")
+        defaults.removeObject(forKey:"promptBooster")
         let dir = DiagnosticsReport.supportDirectory()
         sentinel = dir.appendingPathComponent("session.active")
         if let sentinel {
@@ -124,8 +128,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
             else { self.begin(held:false,manual:true,learn:true) }
         }
         prefs.login = { [weak self] in self?.login() }
-        bar.button?.image = NSImage(systemSymbolName:"cat.fill",accessibilityDescription:"PurrType")
-        if bar.button?.image == nil { bar.button?.title = "PT" }
+        bar.button?.imagePosition = .imageOnly
+        updateMenuBarIcon()
         let menu = NSMenu()
         menu.delegate = self
         bar.menu = menu
@@ -188,6 +192,11 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         settings()
         return true
+    }
+    private func updateMenuBarIcon() {
+        let recording = flow.phase == .recording
+        bar.button?.image = recording ? recordingBarIcon : idleBarIcon
+        bar.button?.setAccessibilityLabel(recording ? "PurrType recording" : "PurrType")
     }
     private func configure() {
         if current != nil { discard() }
@@ -539,8 +548,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         startEntrance()
         position(panel)
         keys.escape(true)
-        bar.button?.title = " ●"
-        bar.button?.imagePosition = .imageLeading
+        updateMenuBarIcon()
         timer = Timer.scheduledTimer(timeInterval:1.0/25,target:self,selector:#selector(tick),userInfo:nil,repeats:true)
         if let timer { RunLoop.main.add(timer,forMode:.common) }
         let delay = defaults.bool(forKey:"balanced") ? 480 : 240
@@ -654,7 +662,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         mic = nil
         input.stop()
         Diagnostics.event("draining","duration=\(now-island.start) frames=\(input.reading.count) interrupted=\(interrupted)")
-        bar.button?.title = ""
+        updateMenuBarIcon()
         island.thinking = true
     }
     private func endSession() {
@@ -671,7 +679,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         originPID = nil
         job = nil
         hold = false
-        bar.button?.title = ""
+        updateMenuBarIcon()
     }
     @objc private func discard() {
         pasteTestJob?.cancel()
@@ -697,8 +705,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         }
         let recognized = now
         rawRecovery = output.text
-        var mode = defaults.string(forKey:"formatMode") ?? "smart"
-        if mode == "smart", defaults.bool(forKey:"promptBooster") { mode = "smart-boost" }
+        let mode = DictationFormat.activeMode(defaults.string(forKey:"formatMode"))
         guard !output.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
             endSession()
             prefs.last = interrupted ? "Microphone interrupted" : "No speech detected"

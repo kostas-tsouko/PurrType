@@ -35,6 +35,10 @@ func clean(_ input: String) -> String {
 }
 
 enum DictationFormat {
+    static func activeMode(_ saved: String?) -> String {
+        saved == "verbatim" ? "verbatim" : "cleanup"
+    }
+
     static func capital(_ s:String) -> String {
         let word = s.prefix(while:{ !$0.isWhitespace }).trimmingCharacters(in:CharacterSet(charactersIn:".,!?;:"))
         if word.contains(where:{ "_./@=-()".contains($0) }) || word.first?.isNumber == true { return s }
@@ -42,6 +46,7 @@ enum DictationFormat {
         return s.prefix(1).uppercased() + String(s.dropFirst())
     }
 
+    #if PURRTYPE_FORMATTER_EVAL
     // A spoken list can introduce its subject inside or before the first item.
     // Split only explicit lead-ins, and only when multiple list entries are present.
     private static func preface(_ text:String) -> (String,String)? {
@@ -280,23 +285,60 @@ enum DictationFormat {
         return result.joined(separator:"\n\n")
     }
 
+    #endif
+
     static func render(_ input:String, mode:String) -> String {
         renderPlan(input, mode: mode).text
     }
 
     // Returns the rendered text plus the provenance plan describing every cue
     // consumed and heading added, for content-preservation validation.
-    static func renderPlan(_ input:String, mode:String) -> (text:String, plan:FormatPlan) {
+    static func renderPlan(_ input:String, mode requestedMode:String) -> (text:String, plan:FormatPlan) {
+        #if PURRTYPE_FORMATTER_EVAL
+        let mode = requestedMode
+        #else
+        let mode = activeMode(requestedMode)
+        #endif
         if mode == "verbatim" { return (input.trimmingCharacters(in:.whitespacesAndNewlines), FormatPlan()) }
+        if mode == "cleanup" { return ProseCleanup.render(input) }
+        #if PURRTYPE_FORMATTER_EVAL
+        if mode == "smart-v3" { return SmartV3.render(input) }
+        if mode == "smart-v4" { return SmartV4.render(input) }
+        if mode == "smart-v2" { return SmartV2.render(input) }
         var plan = FormatPlan()
         let text = LiteralText.transform(input,commands:mode.hasPrefix("smart")) { masked in
-            let rendered = renderPlain(masked,mode:mode)
+            var rendered = renderPlain(masked,mode:mode)
+            if mode.hasPrefix("smart"), rendered.text != masked,
+               mismatchedListCount(masked, rendered.text) {
+                rendered = (clean(masked), FormatPlan())
+            }
             let polished = GrammarPolish.apply(rendered.text)
             plan = rendered.plan
             for (key,value) in polished.substitutions { plan.substitutions[key] = value }
             return polished.text
         }
         return (text, plan)
+        #else
+        return ProseCleanup.render(input)
+        #endif
+    }
+
+    #if PURRTYPE_FORMATTER_EVAL
+    // A numbered list signals completeness. Keep an incomplete dictation in
+    // prose so the assistant has no additional cue to fill the missing slots.
+    private static let declaredCount = try! NSRegularExpression(pattern:
+        #"(?i)\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:changes|tasks|steps|items|things|fixes|requests|issues|problems|points|questions|features|requirements)\b"#)
+
+    private static func mismatchedListCount(_ source: String, _ result: String) -> Bool {
+        guard result.contains("1. "),
+              let match = declaredCount.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) else { return false }
+        let count = (source as NSString).substring(with: match.range(at: 1)).lowercased()
+        let names = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"]
+        let lines = result.components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.hasPrefix("1. ") }) else { return false }
+        let rows = lines[start...].prefix { $0.range(of: #"^\d+\. "#, options: .regularExpression) != nil }
+        return rows.count != (Int(count) ?? names.firstIndex(of: count)) ||
+            declaredCount.firstMatch(in: lines[start], range: NSRange(lines[start].startIndex..., in: lines[start])) != nil
     }
 
     private static func renderPlain(_ input:String, mode:String) -> (text:String, plan:FormatPlan) {
@@ -318,6 +360,10 @@ enum DictationFormat {
         }
         var s = base.replacingOccurrences(of:#"(?i)^(?:okay|ok|so|well|basically|you know),\s+(?=(?:first|please|can you|could you|i need|we need|bullet point|goal)\b)"#,with:"",options:.regularExpression)
         if s != base { s = capital(s) }
+        // A shared first-person subject also governs "and don't ..." in
+        // opinions. It does not turn the rest of that sentence into commands.
+        if s.range(of: #"(?i)^(?:i|we) (?:like|love|hate|enjoy|prefer|think|feel)\b[^.!?]*[.!?]?$"#,
+                   options: .regularExpression) != nil { return (s, FormatPlan()) }
         if let explicit = SpokenLayout.render(s) { return (explicit, FormatPlan()) }
         if let formatted = sections(s) { return (formatted, FormatPlan()) }
         // The established list machinery runs before semantic sections so bare
@@ -357,6 +403,7 @@ enum DictationFormat {
         }
         return (body(s), FormatPlan())
     }
+    #endif
 }
 
 // Conservative, deterministic grammar polish for dictated text. Only
@@ -404,12 +451,12 @@ enum GrammarPolish {
         "youre":"you're","youve":"you've","weve":"we've","theyre":"they're","theyve":"they've"
     ]
 
-    static func apply(_ text:String) -> (text:String, substitutions:[String:String]) {
+    static func apply(_ text:String, legacy: Bool = true) -> (text:String, substitutions:[String:String]) {
         var s = text.replacingOccurrences(of:#"(?<=\S)[ \t]{2,}"#,with:" ",options:.regularExpression)
         s = s.replacingOccurrences(of:#"([\p{L}\p{N}])[ \t]+([,;:.!?])"#,with:"$1$2",options:.regularExpression)
         // Immediate function-word stutters ("the the" → "the"), keeping the
         // first occurrence's casing. Repeats until stable for triple stutters.
-        do {
+        if legacy {
             let re = try! NSRegularExpression(pattern:#"(?i)(?<![\p{L}'’])([\p{L}'’]+)[ \t]+\1(?![\p{L}'’])"#)
             for _ in 0..<4 {
                 let ns = s as NSString
@@ -426,7 +473,7 @@ enum GrammarPolish {
             }
         }
         var substitutions = [String:String]()
-        do {
+        if legacy {
             let keys = contractions.keys.sorted().joined(separator:"|")
             let re = try! NSRegularExpression(pattern:"(?i)(?<![\\p{L}'’])(\(keys))(?![\\p{L}'’])")
             let ns = s as NSString
@@ -441,8 +488,15 @@ enum GrammarPolish {
             }
             s = modified as String
         }
-        s = s.replacingOccurrences(of:#"(?<![\p{L}'’])i(?![\p{L}'’])"#,with:"I",options:.regularExpression)
-        s = s.replacingOccurrences(of:#"(?<![\p{L}'’])i(['’])(m|ve|d|ll)(?![\p{L}])"#,with:"I$1$2",options:.regularExpression)
+        if legacy {
+            s = s.replacingOccurrences(of:#"(?<![\p{L}'’])i(?![\p{L}'’])"#,with:"I",options:.regularExpression)
+            s = s.replacingOccurrences(of:#"(?<![\p{L}'’])i(['’])(m|ve|d|ll)(?![\p{L}])"#,with:"I$1$2",options:.regularExpression)
+        } else {
+            // Avoid changing a bare value, an option such as -i, or a path component.
+            if s.split(whereSeparator: { $0.isWhitespace }).count <= 2 { return (s, substitutions) }
+            s = s.replacingOccurrences(of:#"(?<!\S)i(?=\s|[,.!?;:]|$)"#,with:"I",options:.regularExpression)
+            s = s.replacingOccurrences(of:#"(?<!\S)i(['’])(m|ve|d|ll)(?![\p{L}])"#,with:"I$1$2",options:.regularExpression)
+        }
         do {
             let re = try! NSRegularExpression(pattern:#"(?:^|(?<=[.!?…])[ \t]+)([a-z])"#)
             let ns = s as NSString
@@ -458,5 +512,101 @@ enum GrammarPolish {
             s = modified as String
         }
         return (s, substitutions)
+    }
+}
+
+// The shipping formatter preserves the original clauses and only changes
+// punctuation, whitespace, and explicitly recognized hesitation cues.
+enum ProseCleanup {
+    private static let fillers = try! NSRegularExpression(pattern:
+        #"(?i)(?<!\S)(?:um+|uh+|eh{2,}|oh{2,}|ah{2,}|erm+)(?=[,;…\s]|$)|(?:^|(?<=, ))you know(?=,\s+(?:can you|could you|please|i\b|we\b|it\b|the\b|this\b|that\b))|(?:^|(?<=, ))like(?=,\s+(?:can you|could you|please)\b)"#)
+    private static let literalCue = try! NSRegularExpression(pattern:
+        #"(?i)(?:\b(?:say|said|type|write|print|return|output|echo|repeat|spell|use|keep|word|literal|named|called|token|key|value|label|code|variable|with|is|as)\s+|\d+\s+)$"#)
+    private static let restart = try! NSRegularExpression(pattern:
+        #"(?i)[ \t]+(?=anyways?[, ]+\s*(?:can you|could you|please|i need you to|i want you to)\b)"#)
+    private static let sentenceBoundary = try! NSRegularExpression(pattern: #"(?<=[.!?])[ \t]+(?=[\p{L}])"#)
+
+    static func render(_ input: String) -> (text: String, plan: FormatPlan) {
+        var plan = FormatPlan()
+        let output = LiteralText.transform(input, commands: false, preserveSpokenLiterals: true) { masked in
+            let source = masked.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !source.isEmpty else { return source }
+            let ns = source as NSString
+            let text = NSMutableString(string: source)
+            let matches = fillers.matches(in: source, range: NSRange(location: 0, length: ns.length))
+            for (index, match) in matches.enumerated().reversed() {
+                let cue = ns.substring(with: match.range)
+                let before = ns.substring(to: match.range.location)
+                let after = text.substring(from: NSMaxRange(match.range))
+                // Uppercase abbreviations and explicitly referenced words may be literal data.
+                if cue == cue.uppercased() || literalCue.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) != nil { continue }
+                // A disfluency by itself can be a meaningful reaction.
+                if before.trimmingCharacters(in: .whitespaces).isEmpty &&
+                    after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+                var range = match.range
+                if after.hasPrefix(",") || after.hasPrefix(";") || after.hasPrefix("…") {
+                    range.length += 1
+                    // Paired comma is usually punctuation of the removed filler.
+                    // Retain a comma after a name or other capitalized word.
+                    let previousIsFiller = index > 0 && NSMaxRange(matches[index-1].range) == match.range.location - 2
+                    if before.hasSuffix(", "), !previousIsFiller,
+                       let word = before.dropLast(2).split(whereSeparator: { $0.isWhitespace }).last,
+                       word.first?.isUppercase != true || ["I", "Hey", "Hi", "So", "Okay"].contains(String(word)) {
+                        range.location -= 2
+                        range.length += 2
+                    }
+                }
+                text.replaceCharacters(in: range, with: "")
+                plan.drops.append(cue)
+            }
+            var prose = String(text).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !prose.isEmpty else { return source }
+            prose = GrammarPolish.apply(prose, legacy: false).text
+
+            // Break a long unpunctuated tangent only at a clear return to a request.
+            let run = prose as NSString
+            let separated = NSMutableString(string: prose)
+            for match in restart.matches(in: prose, range: NSRange(location: 0, length: run.length)).reversed() {
+                let prefix = run.substring(to: match.range.location)
+                guard prefix.split(whereSeparator: { $0.isWhitespace }).count >= 12,
+                      let last = prefix.last, last.isLetter || last.isNumber || ".!?".contains(last) else { continue }
+                let punctuation = ".!?".contains(last) ? "" : "."
+                let next = NSMaxRange(match.range)
+                let suffix = run.substring(from: next)
+                let cue = String(suffix.prefix(while: { $0.isLetter }))
+                let afterCue = suffix.dropFirst(cue.count)
+                let comma = afterCue.hasPrefix(",") ? "" : ","
+                separated.replaceCharacters(in: NSRange(location: match.range.location, length: match.range.length + cue.utf16.count),
+                                            with: punctuation + "\n\n" + DictationFormat.capital(cue) + comma)
+            }
+            prose = String(separated)
+
+            // Form paragraphs at existing sentence boundaries in long dictations.
+            let paragraphs = NSMutableString(string: prose)
+            let full = prose as NSString
+            var start = 0
+            var breaks: [NSRange] = []
+            for match in sentenceBoundary.matches(in: prose, range: NSRange(location: 0, length: full.length)) {
+                let passage = full.substring(with: NSRange(location: start, length: match.range.location - start))
+                if passage.split(whereSeparator: { $0.isWhitespace }).count >= 55,
+                   full.substring(from: NSMaxRange(match.range)).split(whereSeparator: { $0.isWhitespace }).count >= 15 {
+                    breaks.append(match.range)
+                    start = NSMaxRange(match.range)
+                }
+            }
+            for range in breaks.reversed() { paragraphs.replaceCharacters(in: range, with: "\n\n") }
+            prose = String(paragraphs)
+            // Add a sentence terminator only for recognizable complete prose.
+            let finalParagraph = prose.components(separatedBy: "\n\n").last ?? prose
+            if finalParagraph.split(whereSeparator: { $0.isWhitespace }).count >= 4,
+               finalParagraph.range(of: #"(?i)^(?:anyways?,\s+)?(?:i|we|you|he|she|they|it|this|that|please|can you|could you|would you)\b"#, options: .regularExpression) != nil,
+               let last = prose.last, last.isLetter, !finalParagraph.contains("\u{e000}"),
+               finalParagraph.range(of: #"(?i)\b(?:exactly|verbatim|literal|only|word|name|code)\b"#, options: .regularExpression) == nil {
+                let question = finalParagraph.range(of: #"(?i)^(?:anyways?,\s+)?(?:can|could|would) you\b"#, options: .regularExpression) != nil
+                prose += question ? "?" : "."
+            }
+            return prose
+        }
+        return (output, plan)
     }
 }

@@ -22,106 +22,29 @@ Microphone (Capture.swift)
 - Fast mode = 240 ms transcription delay; Balanced = 480 ms. "Batch queued
   audio after Stop" drains backlogged audio in ≤960 ms batches.
 
-## 2. Transcript → final text (Smart mode)
+## 2. Transcript → final text
 
-`Voice.complete(_:)` reads `formatMode` (default `smart`) and calls
-`FinalText.prepare(raw:mode:vocabulary:)`; the returned `text` is what gets
-delivered, shown in the bubble, and retained for recovery.
-
-### 2.1 Pre-processing
+`Voice.complete(_:)` reads `formatMode` (Clean by default) and calls
+`FinalText.prepare(raw:mode:vocabulary:)`. All previous Smart and Clean
+preferences resolve to `cleanup`; Verbatim continues to bypass cleanup.
 
 - `LiteralText.transform` masks protected spans (URLs, emails, backtick code,
-  quoted strings, camelCase/identifiers, shell commands) into
-  `\u{e000}N\u{e001}` tokens before any rule runs, and restores them after.
-  Paired spoken commands (`code block … end code block`, `open quote …
-  close quote`, `bold … end bold`) become real Markdown fences/quotes/bold.
-- `Vocabulary.apply` replaces heard→written keyword pairs longest-first,
-  case-insensitive at word boundaries, never inside masked literals.
-- `clean()` removes hesitation fillers (um/uh/ah/erm). A comma paired with a
-  removed filler is preserved when it belongs to a capitalized word
-  ("Hey Alex, um, can you" keeps the comma after Alex).
+  quoted strings, identifiers and recognized commands). User-configured
+  vocabulary replacements run before cleanup and outside those spans.
+- `ProseCleanup.render` removes confidently identified hesitation tokens and
+  punctuation-anchored discourse fillers. Each removal is recorded in its
+  `FormatPlan`. It applies conservative punctuation, capitalization and
+  paragraph breaks at clear restarts or existing sentence boundaries.
+- `ContentCheck.preserves(..., cleanup: true)` checks ordered tokens, allowing
+  only recorded cue removals. `LiteralText.preservesLiterals` verifies exact
+  protected spans in order. Failed validation or an empty result offers the
+  original transcript for review.
+- `FormatOutcome` distinguishes formatted, no format applicable, rejected by
+  validation and raw fallback. Diagnostics log counts and outcomes only.
 
-### 2.2 Render pipeline order (`DictationFormat.renderPlan`)
-
-1. `SpokenLayout.render` — explicit commands: `heading,`, `bullet point`,
-   `numbered list`, `check ?box`, `sub-bullet`, `end list`, `new paragraph`,
-   `new line`.
-2. `sections()` — explicit label grammar: `Task colon …`, `Goal: …`,
-   `Current behavior: …` etc. (≥2 labels, or a checklist). Emits
-   `## Title` headings.
-3. List machinery — `preface` lead-ins ("I need you to list…", "The thing
-   that I want is…"), `listCore` (first/then/second… transitions, bullet
-   points), `commaList` (only after explicit lead-ins), implicit lists
-   (require ≥2 real transitions). Bare lists keep heading-free style and
-   preserve introductory sentences.
-4. `PromptStructure.render` — semantic sections (below).
-5. `body()` — per-line layout commands and checklist conversion.
-
-### 2.3 Semantic engine (`PromptStructure`)
-
-- `sentences(_:)` splits on `(?<=[.!?])\s+` (case-tolerant) and then
-  `splitRunOn`: sentences >14 words split at the earliest strong clause cue
-  (`what i want is to`, `at the end i want`, `i want you to`,
-  `make sure you`, `don't`, `do not`, `i want an explanation` and similar
-  expected-output openers) that leaves ≥4 words before it and does not
-  follow "and/or". Recursive; cue-initial and cue-free text is untouched.
-- `classify(_:)` priority: label grammar (`the first issue is that…`,
-  `the goal is…`, plural-tolerant) → role (`act as`, `you are a`) →
-  what-I-want (`what I want is to…`) → expected output (`at the end I
-  want an explanation…`, `I want the output…`) → direct questions (ends
-  with `?`) → constraints (initial negation, `make sure you`, `must not` /
-  `should not` anywhere) → wh-questions → context (`we have`, `currently`,
-  …) → imperative tasks (verb lexicon) → examples → expected behavior
-  (`I expected … to`) → problem lexicon (issues). Leading connectives
-  (and/also/please/so/…) and ordinal markers (first/second/then/finally)
-  are stripped and recorded as drops.
-- Grouping: consecutive same-section sentences merge; coordinate clauses
-  split on " and " or on comma joins only when both sides are parallel
-  (comma splits require a verb or don't/do-not on the right and never
-  split self-corrections like "Fix X, no wait, fix Y"); labeled items are
-  never split. Only real "and" dividers are recorded as validator drops.
-  Bug-report relabel: problem sentences become `## Actual behavior` when
-  an expected-behavior sentence exists.
-- Activation: ≥2 distinct sections, OR one section with ≥2 items that are
-  all marked (labeled, ordinal, or problem-cue). Otherwise nil → earlier
-  paths or prose. Numeric ordinals must match item positions.
-- Rendering: `## Title` + blank line + items. Numbered for
-  tasks/issues/questions/steps; bullets for constraints/requirements/
-  pros/cons/examples/acceptance criteria; checkboxes for checklists;
-  prose join for role/context/goal/output/behavior sections. Items get a
-  terminal period when missing; prose sentences too.
-- Injection shield: text matching `ignore/disregard/forget … previous/
-  prior/above/all … instructions` or `do not answer` returns nil
-  (verbatim passthrough).
-
-### 2.4 Validation (`FinalText.swift`)
-
-- `FormatPlan { drops, adds }` — every cue phrase the engine consumed and
-  every heading it added, recorded during rendering.
-- `ContentCheck.preserves(input, output, plan:)` — tokenizes both sides
-  (letters/numbers/identifiers/symbols, lowercased), strips list markers,
-  then graph-reachability over (input idx, output idx): advance on equal
-  tokens, skip an allowed drop on the input side, skip an allowed add
-  (recorded heading) on the output side. Global drops = fillers + spoken
-  command cues; connectives (and/it's/it is) only when the output is
-  structured; plan drops/adds always allowed. Position-0 discourse
-  markers (okay/so/well/…) droppable. Grocery lead-in rewrite mirrored on
-  the source side. Size-capped (4M state pairs) → false (safe fallback).
-- `LiteralText.preservesLiterals` — every protected literal must appear
-  verbatim, in order, in the output.
-- Failure of either → `FinalText(raw:text:raw, usedRaw:true)`,
-  outcome `.rejectedByValidation` (or `.rawFallback` on formatter
-  error/empty). The raw transcript is offered for review, never silently
-  replaced.
-
-### 2.5 Outcomes
-
-`FormatOutcome`: `formatted`, `noFormatApplicable` (passed through,
-possibly cleaned), `rejectedByValidation`, `rawFallback`. Logged via
-`Diagnostics.event("formatted", "outcome=…")` when
-`developmentDiagnostics` is enabled — no transcript content. The
-evaluation runner (`Tests/Evaluation.swift`) aggregates the same outcomes
-over its dataset.
+The earlier Markdown/XML formatters remain available only in the historical
+`PURRTYPE_FORMATTER_EVAL` builds used by the eval harness. The app builds omit
+those engines and expose only Clean and Verbatim.
 
 ## 3. Delivery
 

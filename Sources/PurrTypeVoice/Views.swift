@@ -98,8 +98,7 @@ struct Setup: View {
     @AppStorage("nativeFirst") var nativeFirst = false
     @AppStorage("pasteEverywhere") var pasteEverywhere = false
     @AppStorage("restoreClipboardAfterPaste") var restoreClipboard = false
-    @AppStorage("formatMode") var formatMode = "smart"
-    @AppStorage("promptBooster") var promptBooster = false
+    @AppStorage("formatMode") var formatMode = "cleanup"
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
     @State private var showKeywords = false
@@ -247,15 +246,13 @@ struct Setup: View {
                 Text("Text mode").font(.callout.weight(.semibold))
                 Spacer()
                 Picker("", selection: $formatMode) {
-                    Text("Smart").tag("smart")
-                    Text("Clean").tag("clean")
+                    Text("Clean").tag("cleanup")
                     Text("Verbatim").tag("verbatim")
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 240)
+                }.labelsHidden().pickerStyle(.menu).frame(width: 180)
             }
-            Text("Smart structures prompts · Clean tidies up · Verbatim keeps every word")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Toggle("Prompt booster", isOn: $promptBooster).font(.callout)
-            Text("XML section tags + a reasoning nudge for AI chat boxes — adds one sentence you didn't dictate")
+            Text(formatMode == "verbatim"
+                 ? "Keep every dictated word exactly as transcribed."
+                 : "Remove hesitation sounds and clear fillers. Tidy punctuation and paragraphs while keeping your wording.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -367,14 +364,6 @@ struct Setup: View {
                     Text("For “No focused control”, AXGroup or AXWebArea. Only the same active ChatGPT window can receive Paste. Check your cursor first. This can replace a selection or paste into another control. Avoid terminals and private fields.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            DisclosureGroup("Smart formatting examples") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Task colon Fix login. Constraints colon Keep OAuth. Output format colon A diff.")
-                    Text("Current behavior colon Nothing happens. Expected behavior colon Paste once.")
-                    Text("Checklist colon First build then run tests.")
-                    Text("Bullet point Swift. Bullet point React.")
-                }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !prefs.timing.isEmpty {
                 Text(prefs.timing).font(.caption.monospacedDigit()).foregroundStyle(.secondary)

@@ -38,7 +38,7 @@ The private remote is configured at github.com/kostas-tsouko/PurrType (created w
 | --- | --- |
 | Voice.swift | App lifecycle, capture, hotkeys, timers and results |
 | Destination.swift, PastePolicy.swift | Editor focus, safety checks and paste transport |
-| Clean.swift | Transcript cleanup, list detection, render pipeline |
+| Clean.swift | Conservative transcript cleanup and formatting |
 | PromptStructure.swift | Semantic section detection and spoken layout commands |
 | FinalText.swift | Literal protection, content-preservation validation, outcomes |
 | DictationStream.swift, SessionFlow.swift | Streaming decode, early-end recovery, session phases |
@@ -64,28 +64,21 @@ The regular shortcut is Control–Option–Space. Hold to speak, or enable toggl
 
 If Accessibility shows a stale grant after rebuilding, use Show app and authorize the installed copy in System Settings → Privacy & Security → Accessibility. Quit and reopen. Only if still necessary, bash repair-access.sh resets the current user's Accessibility grant for local.purrtype.mac and requires explicit reauthorization.
 
-## Speak structured prompts
+## Text modes
 
-Choose Smart. Speak naturally; explicit labels also work. The formatter detects semantic sections from natural phrasing (“I want you to act as…”, “We have a slow checkout page”, “Don't change the API”, “At the end I want an explanation…”, “The app crashes… I expected…”) and from explicit label grammar (“the first issue is that…”, “Task colon…”. At least two distinct sections — or one section with at least two explicitly marked items — are needed before text is restructured, so ordinary conversation and short requests stay prose. Sections render as Markdown headings (`## Role`, `## Tasks`, `## Constraints`, …) with numbered or bulleted items.
+**Clean** removes obvious hesitation sounds (um, uhh, ehh, ohh), confidently
+recognized filler phrases, and tidies punctuation. Long dictations can gain
+paragraph breaks at clear topic transitions or sentence boundaries. Meaningful
+repetitions, corrections, negations, technical terms and word order remain.
 
-| Dictate | Expected structure |
-| --- | --- |
-| I need you to fix the login page. The first issue is that the button does not work. The second issue is that the validation message is missing. Make sure you don't change the backend and don't add dependencies. | Prose intro, then ## Issues (numbered) and ## Constraints (bullets) |
-| I want you to act as a senior React developer. We have a slow checkout page. What I want is to investigate performance. Don't change the API. At the end I want an explanation. | ## Role, ## Context, ## Tasks, ## Constraints, ## Expected output |
-| The app crashes when I open settings. I expected it to open normally. | ## Actual behavior and ## Expected behavior |
-| Task colon Fix login. Current behavior colon Blank screen. Expected behavior colon Show the account. | Three Markdown headings for a bug report |
-| Checklist colon First build then run tests. | Markdown checkboxes |
-| First do this, then this, then that. | Numbered steps (no heading) |
-| Bullet point Swift. Bullet point React. | Bullets |
-| Keep the API. New paragraph, explain the tradeoffs. | Paragraph break |
-
-Other section labels include Input, Instructions, Context, Requirements, Acceptance criteria, Reproduction steps, Test cases, Questions, Examples, Pros and Cons. Content words are preserved verbatim: only fillers, ordinals, label grammar and discourse connectives are consumed, and every consumption is recorded so the validator can allow exactly those changes. Coordinate clauses split only when both sides are parallel (“Find X and improve Y”, “Don't A and don't B”). Ambiguous phrases, corrections and negations stay as dictated. Smart organizes text without a second model or invented requirements. Clean removes distinct fillers. Verbatim skips formatting and voice keywords. Use it for precise quotations or code.
+**Verbatim** keeps the transcript exactly as recognized and skips voice keywords.
+Use it for precise quotations or code. Former Smart settings migrate to Clean.
 
 ## Voice keywords
 
 In Settings expand Voice keywords. Enter the exact written form, such as PurrType. Click Record, say the phrase as usual and stop within five seconds. Check or edit the transcript, for example “purr type”, and save. Repeat with other common recognition variants if needed. You can also type the heard phrase without recording. Edit and delete entries here.
 
-Only the text pair is stored locally in user defaults. This is editable recognition correction, not acoustic training. Longer phrases match first, case-insensitively at word boundaries, in Smart and Clean. No audio sample is saved. Avoid private information and passwords in keywords.
+Only the text pair is stored locally in user defaults. This is editable recognition correction, not acoustic training. Longer phrases match first, case-insensitively at word boundaries, in Clean. No audio sample is saved. Avoid private information and passwords in keywords.
 
 ## Dictation reliability
 
@@ -93,13 +86,16 @@ The pinned MLX Audio Swift streaming session ignores further samples after its d
 
 The old 60-second recording cap and 30-second post-stop timeout were possible cutoff paths. Neither proves what happened in a particular previous recording. There is still a four-minute per-take cap to bound memory. Escape cancels the current take, including an ongoing retry between inference calls.
 
-Smart formatting recognizes paired spoken layout commands (open/close quote, bold/end bold, code block/end code block), numbered lists with an end-list command, explicit nested sub-bullets, introductory phrases, clear semantic labels such as the first issue or the goal is, and natural section phrasing (role, context, tasks, constraints, expected output, questions, examples, pros/cons, bug reports). Sentence splitting tolerates lowercase transcripts. Unknown clauses stay as dictated. The formatter uses local deterministic rules; a provenance plan records every consumed cue and added heading, and the validator walks input and output tokens allowing exactly those changes plus protected literals before delivery. Instruction-injection probes (“ignore previous instructions”) are never restructured. On a failed check it offers the complete available raw transcript for review. Diagnostics distinguish four outcomes — formatted, no format applicable, rejected by validation, raw fallback — logged without transcript content when development diagnostics are enabled. Tests/Evaluation.swift runs a 62-case dataset across casual speech, lists, technical prompts, bug reports, corrections, vocabulary, literals and lowercase input, and reports pass rate, outcome distribution, fallback rate, unnecessary formatting and processing time.
+Clean uses deterministic local rules and validates the ordered content and
+protected literals before delivery. A failed check offers the original
+transcript for review. Historical prompt-formatting experiments can be replayed
+from `Eval/`.
 
 ### Mac regression check
 
 1. Quit PurrType and run bash test.sh and bash run.sh --rebuild from the checkout.
 2. In Notes and in Verbatim mode, speak for 30, 60 and 120 seconds. Include a natural pause of five to ten seconds, multiple sentences, a short list and a distinctive final phrase. Verify recording stays active, then verify the last phrase is present.
-3. Repeat with Smart and with a saved voice keyword. Test “I need you to list cut, then doy, then sun” and a spoken bug report with two numbered issues and two constraints. Use Copy original transcript to check the source. Also dictate a natural prompt without labels — “I want you to act as a senior React developer. We have a checkout page that is really slow. What I want is to investigate the performance. Don't change the API and don't introduce dependencies. At the end I want an explanation of what you changed and why.” — and verify it arrives as ## Role, ## Context, ## Tasks, ## Constraints and ## Expected output sections. Dictate a casual message (“Hey Alex, um, can you send me the file?”) and verify it stays a single prose sentence with the comma after Alex intact.
+3. Repeat with Clean and a saved voice keyword. Dictate a message with hesitations, a long request with a self-correction, repeated words and negations. Verify the cleaned prose retains the request and all meaningful words. Use Copy original transcript to compare.
 4. Test a new take immediately after cancelling the previous one, and test a long recording with manual copy. The old take must not paste. Use Test auto-paste in Notes and the ChatGPT editor with the currently configured compatibility mode.
 5. For a replay or incomplete result, review the bubble and retry if needed. No automatic paste should occur.
 6. To collect timing and frame diagnostics, quit the app, enable the user default and reopen it. The logs contain phase names, duration, frame/token/character counts and status, without transcript text.
@@ -121,7 +117,7 @@ Fast keeps the model's 240 ms streaming delay. Balanced uses 480 ms. These are m
 After one warm-up, dictate the same short sentence five times in Notes. Repeat with Batch queued audio after Stop disabled, keeping the model settings and destination constant. Compare the median Stop to request and check the last words for accuracy. Repeat separately for ChatGPT. Settings shows the most recent timings without storing transcripts.
 
 - Speech includes queued audio and the final pass. The final pass is a subset of Speech.
-- Format covers Smart layout and voice keyword lookup.
+- Format covers prose cleanup and voice keyword lookup.
 - Stop to request ends when PurrType issues the write. It excludes confirmation.
 - Verification includes waiting for the app and clipboard restoration. It does not measure when the text first appeared.
 

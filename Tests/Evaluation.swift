@@ -41,7 +41,7 @@ let evalCases: [(category:String, input:String, expected:String)] = [
     ("list-implicit","First, fix login. Then, add tests. Finally, run lint.",
      "1. Fix login\n2. Add tests\n3. Run lint"),
     ("list-implicit","I need three changes. First, update the docs. Then, refresh the screenshots.",
-     "I need three changes.\n\n1. Update the docs\n2. Refresh the screenshots"),
+     "I need three changes. First, update the docs. Then, refresh the screenshots."),
     ("list-implicit","The thing that I want is blue, yellow, green.",
      "The thing that I want is\n\n1. Blue\n2. Yellow\n3. Green"),
     ("list-implicit","We need to do the following. First, run tests. Then, deploy.",
@@ -103,7 +103,7 @@ let evalCases: [(category:String, input:String, expected:String)] = [
     ("bug","The export button fails silently. Steps to reproduce are open the dialog and click export. The expected behavior is a downloaded file.",
      "## Actual behavior\n\nThe export button fails silently.\n\n## Steps\n\n1. Open the dialog and click export.\n\n## Expected behavior\n\nA downloaded file."),
     ("bug-implicit","The login page has two problems. The button does not work. The validation message is missing. Please fix both. Don't change the backend.",
-     "## Issues\n\n1. The login page has two problems.\n2. The button does not work.\n3. The validation message is missing.\n\n## Tasks\n\n1. Fix both.\n\n## Constraints\n\n- Don't change the backend."),
+     "The login page has two problems.\n\n## Issues\n\n1. The button does not work.\n2. The validation message is missing.\n\n## Tasks\n\n1. Fix both.\n\n## Constraints\n\n- Don't change the backend."),
 
     // Spoken corrections and ambiguous transcription are preserved verbatim.
     ("correction","Fix the login page, no wait, fix the signup page instead. Don't touch the backend.",
