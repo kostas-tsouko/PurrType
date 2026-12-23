@@ -326,3 +326,14 @@ precondition(covRepeat == 1.0, "collapsing an exact repetition must not count as
 let covUnique = ContentCheck.coverage("the build is slow and the cache is stale", "the build is slow")
 precondition(covUnique < 0.9, "dropping a unique content clause must fail the gate")
 print("Coverage gate checks passed.")
+
+// Slop score bands, tuned on real dictation passages (Dec 2026).
+let slopNormal = "I need to fix the login page. The first issue is that the button does not work. The second issue is that the validation message is missing. Make sure you don't change the backend. And don't add any new dependencies."
+precondition(SlopScore.band(slopNormal) == .normal)
+let slopLittle = "Okay, so the app keeps crashing, it keeps crashing every time, I open the settings page, I expected it to open normally. It started after the last update, and honestly, I haven't slept, so like just fix it first, and then we'll see."
+precondition(SlopScore.band(slopLittle) == .little)
+let slopHeavy = "So like the build is failing and I think it's the cast but maybe it's the local file. I haven't slept in three days and my card is sitting in the keyboard. I'm just around the test first. Okay and then we'll see what happens. And also don't touch the backend okay."
+precondition(SlopScore.band(slopHeavy) == .heavy)
+let slopShort = "Hey Alex, can you send me the file?"
+precondition(SlopScore.band(slopShort) == .normal, "short dictations never polish")
+print("Slop score band checks passed.")

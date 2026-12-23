@@ -727,18 +727,28 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         var text = result.text
         if sessionEngine == .cloud, mode != "verbatim",
            defaults.bool(forKey:"cloudPolish"), CloudConfig.isConfigured {
-            do {
-                let polished = try await CloudPolisher.polish(text)
-                let ratio = ContentCheck.coverage(output.text, polished)
-                if ratio >= CloudPolisher.minimumCoverage,
-                   LiteralText.preservesLiterals(output.text, polished) {
-                    Diagnostics.event("polish","accepted coverage=\(ratio)")
-                    text = polished
-                } else {
-                    Diagnostics.event("polish","rejected coverage=\(ratio)")
+            // Local slop score (plain text scanning, no model, instant):
+            // decides whether a cloud polish call is worth its cost.
+            // Local engine mode never runs this and never changes output.
+            let band = SlopScore.band(output.text)
+            if band == .normal {
+                Diagnostics.event("polish","skipped band=normal score=\(SlopScore.score(output.text))")
+            } else {
+                let gate = band == .heavy ? CloudPolisher.heavyMinimumCoverage
+                                          : CloudPolisher.minimumCoverage
+                do {
+                    let polished = try await CloudPolisher.polish(text)
+                    let ratio = ContentCheck.coverage(output.text, polished)
+                    if ratio >= gate,
+                       LiteralText.preservesLiterals(output.text, polished) {
+                        Diagnostics.event("polish","accepted band=\(band.rawValue) coverage=\(ratio)")
+                        text = polished
+                    } else {
+                        Diagnostics.event("polish","rejected band=\(band.rawValue) coverage=\(ratio)")
+                    }
+                } catch {
+                    Diagnostics.event("polish","failed band=\(band.rawValue)")
                 }
-            } catch {
-                Diagnostics.event("polish","failed")
             }
         }
         guard flow.advance(id,to:.formatted), !Task.isCancelled else { return }

@@ -216,10 +216,18 @@ showcase time; until then both targets can live in this private repo.
   exported only on explicit user action.
 - Cloud polish (opt-in, cloud engine mode only, default key `cloudPolish`
   = false): CloudPolisher.swift rewrites the cleaned transcript via
-  `mistral-small-latest` chat completions; the rewrite replaces the Clean
-  output only if `ContentCheck.coverage` >= 0.90 (user-chosen gate) and
+  `mistral-small-latest` chat completions (conservative system prompt +
+  few-shot examples); the rewrite replaces the Clean output only if
+  `ContentCheck.coverage` (unique content words) passes the band gate and
   `LiteralText.preservesLiterals` pass — otherwise Clean output is kept.
   Never applies in verbatim mode or local engine mode.
+- Slop bands (SlopScore.swift, local text scanning only, runs solely in
+  cloud mode): normal (<0.25) → no cloud text call, Clean output only;
+  little (0.25–0.45) → polish at 0.90 coverage gate; heavy (≥0.45) →
+  polish at 0.70 gate (user-chosen). Features: hesitation fillers,
+  tangent/hedging markers, repeated 3-word shingles, run-on length.
+  Thresholds tuned on real passages Dec 2026; Diagnostics logs
+  band+score+coverage for retuning from real usage.
 - Mistral API key: login Keychain generic password (service
   `local.purrtype.mac`, account `mistral-api-key`), or env
   `MISTRAL_API_KEY` as development override. Inspect presence without

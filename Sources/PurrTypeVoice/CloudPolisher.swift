@@ -11,6 +11,7 @@ import Foundation
 // by design: dictation always delivers the Clean output.
 enum CloudPolisher {
     static let minimumCoverage = 0.90
+    static let heavyMinimumCoverage = 0.70   // heavy-slop band only (user-chosen)
 
     static func polish(_ text: String) async throws -> String {
         guard let key = CloudConfig.apiKey else {
