@@ -32,6 +32,11 @@ December 2026.
 - Your API key is stored in the **macOS Keychain** (service `local.purrtype.mac`,
   account `mistral-api-key`), never in the app binary or in plain files.
   A `MISTRAL_API_KEY` environment variable can override it for development.
+- If you enable **AI polish** (cloud mode only, off by default), the cleaned
+  transcript is additionally sent to a Mistral text model
+  (`mistral-small-latest`) to be rewritten shorter. The rewrite is kept only
+  if a local check confirms it preserves at least 90% of your dictated words
+  and all code/URLs — otherwise you receive the normal Clean output.
 - Local mode remains fully offline and private; cloud is always your choice.
 
 ## Voice keywords

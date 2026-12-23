@@ -101,6 +101,7 @@ struct Setup: View {
     @AppStorage("formatMode") var formatMode = "cleanup"
     @AppStorage("soundFeedback") var soundFeedback = true
     @AppStorage("hasOnboarded") var hasOnboarded = false
+    @AppStorage("cloudPolish") var cloudPolish = false
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
     @State private var showKeywords = false
@@ -126,6 +127,7 @@ struct Setup: View {
                 textModeRow
                 soundRow
                 engineCard
+                if prefs.engineMode == "cloud" { polishRow }
                 pasteEverywhereRow
                 Divider()
                 DisclosureGroup("Voice keywords", isExpanded: $showKeywords) {
@@ -260,6 +262,14 @@ struct Setup: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Sound feedback", isOn: $soundFeedback).font(.callout)
             Text("Short chimes when recording starts and stops, so you know without looking.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var polishRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("AI polish (cloud)", isOn: $cloudPolish).font(.callout)
+            Text("A Mistral text model rewrites your transcript shorter. Kept only if it preserves at least 90% of your words — otherwise you get the normal Clean output. Sends text to Mistral.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

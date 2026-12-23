@@ -310,3 +310,17 @@ let dropBoth = FinalText.prepare(raw: "the the button", mode: "smart", vocabular
                                  formatter: { _,_ in "button" })
 precondition(dropBoth.usedRaw, "dropping both copies must be rejected")
 print("Function-word de-stutter checks passed.")
+
+// Cloud polish coverage gate: a rewrite must retain >= 90% of dictated
+// content words; fillers and presentation cues never count against it.
+let covFull = ContentCheck.coverage("the button is broken and the validation message is missing",
+                                    "the button is broken and the validation message is missing")
+precondition(covFull == 1.0)
+let covDrop = ContentCheck.coverage("the button is broken and the validation message is missing",
+                                    "the button is broken")
+precondition(covDrop < 0.9, "dropping most content must fail the 90% gate")
+let covFiller = ContentCheck.coverage("um the button is broken", "the button is broken")
+precondition(covFiller == 1.0, "fillers are excluded from the coverage denominator")
+let covRepeat = ContentCheck.coverage("the build is slow the build is slow", "the build is slow")
+precondition(covRepeat < 0.9, "dropping a repeated content clause must fail the gate")
+print("Coverage gate checks passed.")

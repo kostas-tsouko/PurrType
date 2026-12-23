@@ -214,6 +214,12 @@ showcase time; until then both targets can live in this private repo.
   in UserDefaults (keep + disclose — user choice, low-sensitivity data,
   FileVault recommended); API key in Keychain; diagnostics metrics-only,
   exported only on explicit user action.
+- Cloud polish (opt-in, cloud engine mode only, default key `cloudPolish`
+  = false): CloudPolisher.swift rewrites the cleaned transcript via
+  `mistral-small-latest` chat completions; the rewrite replaces the Clean
+  output only if `ContentCheck.coverage` >= 0.90 (user-chosen gate) and
+  `LiteralText.preservesLiterals` pass — otherwise Clean output is kept.
+  Never applies in verbatim mode or local engine mode.
 - Mistral API key: login Keychain generic password (service
   `local.purrtype.mac`, account `mistral-api-key`), or env
   `MISTRAL_API_KEY` as development override. Inspect presence without

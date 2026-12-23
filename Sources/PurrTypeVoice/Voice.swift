@@ -724,7 +724,23 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
             return
         }
         let result = FinalText.prepare(raw:output.text,mode:mode,vocabulary:prefs.vocabulary)
-        let text = result.text
+        var text = result.text
+        if sessionEngine == .cloud, mode != "verbatim",
+           defaults.bool(forKey:"cloudPolish"), CloudConfig.isConfigured {
+            do {
+                let polished = try await CloudPolisher.polish(text)
+                let ratio = ContentCheck.coverage(output.text, polished)
+                if ratio >= CloudPolisher.minimumCoverage,
+                   LiteralText.preservesLiterals(output.text, polished) {
+                    Diagnostics.event("polish","accepted coverage=\(ratio)")
+                    text = polished
+                } else {
+                    Diagnostics.event("polish","rejected coverage=\(ratio)")
+                }
+            } catch {
+                Diagnostics.event("polish","failed")
+            }
+        }
         guard flow.advance(id,to:.formatted), !Task.isCancelled else { return }
         Diagnostics.event("formatted","characters=\(text.count) outcome=\(result.outcome.rawValue) fallback=\(result.usedRaw)")
         recovery = text
