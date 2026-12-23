@@ -54,6 +54,7 @@ struct Setup: View {
     @AppStorage("chatContainer") var chatContainer = false
     @AppStorage("nativeFirst") var nativeFirst = false
     @AppStorage("pasteEverywhere") var pasteEverywhere = false
+    @AppStorage("restoreClipboardAfterPaste") var restoreClipboard = false
     @AppStorage("formatMode") var formatMode = "smart"
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
@@ -144,7 +145,10 @@ struct Setup: View {
             Toggle("Auto-paste everywhere (⌘V fallback)",isOn:$pasteEverywhere)
             Text("When no field can be verified, pastes into the app you started in (⌘V, or Edit → Paste when keyboard events are off). Can replace a selection; terminals and password apps are always refused.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false, vertical:true)
-            Text("Auto-paste briefly uses the clipboard. Audio stays on this Mac.")
+            Text("Audio stays on this Mac. The transcript stays on your clipboard so you can paste it again.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Toggle("Restore my old clipboard after paste",isOn:$restoreClipboard)
+            Text("Off (default): the transcript stays on the clipboard and paste is instant — you can paste it again anywhere. On: your previous clipboard content is restored after each paste, with a short wait.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Divider()
             DisclosureGroup("Voice keywords",isExpanded:$showKeywords) {

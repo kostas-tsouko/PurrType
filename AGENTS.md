@@ -121,11 +121,14 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
   when PostEvent is granted, otherwise the origin app's own Edit → Paste
   menu item via AX (`Destination.pasteItem(for:)`) — and must keep every
   gate (secure input, same-app-as-origin, click detection, modifier
-  release, denylist via `PastePolicy.excluded`), and holds the staged
-  clipboard until the receiving app has consumed the paste — `restore()`
-  runs when the function returns, so returning immediately after posting
-  makes the target paste the *previous* clipboard content. Never weaken
-  the denylist or label an unverified send as confirmed.
+  release, denylist via `PastePolicy.excluded`). Default clipboard mode
+  keeps the transcript on the clipboard after paste (no restore, no
+  post-paste hold); the opt-in `restoreClipboardAfterPaste` setting
+  restores the previous content and then the staged clipboard MUST be
+  held until the receiving app has consumed the paste (300 ms ⌘V /
+  450 ms menu) — returning early in that mode pastes the *previous*
+  clipboard content. Never weaken the denylist or label an unverified
+  send as confirmed.
 
 ## Testing conventions
 

@@ -249,7 +249,10 @@ struct Destination {
         }
         guard let backup = ClipboardBackup() else { return .bubble("Clipboard unavailable") }
         guard backup.stage(text) else { return .bubble("Clipboard busy") }
-        defer { backup.restore() }
+        // Default mode keeps the transcript on the clipboard (instant paste,
+        // no restore wait); the opt-in setting restores the previous content.
+        let restoreClipboard = UserDefaults.standard.bool(forKey:"restoreClipboardAfterPaste")
+        defer { if restoreClipboard { backup.restore() } }
         do { try await Task.sleep(nanoseconds:65_000_000) } catch { return changed }
         guard !Task.isCancelled,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == originPID,
@@ -268,10 +271,11 @@ struct Destination {
             up.flags = .maskCommand
             down.post(tap:.cghidEventTap)
             up.post(tap:.cghidEventTap)
-            // The receiving app reads the clipboard asynchronously. Hold the
-            // staged text until it has consumed the paste, or the deferred
-            // restore() would hand it the previous clipboard content.
-            try? await Task.sleep(nanoseconds:300_000_000)
+            // With clipboard restore enabled, hold the staged text until the
+            // receiving app has consumed the paste, or the deferred restore()
+            // would hand it the previous clipboard content. In keep-transcript
+            // mode nothing is restored, so no wait is needed.
+            if restoreClipboard { try? await Task.sleep(nanoseconds:300_000_000) }
             return .sent
         }
         // No keyboard-events permission: press the app's own Edit > Paste
@@ -282,9 +286,7 @@ struct Destination {
         markSent()
         let result = AXUIElementPerformAction(command,"AXPress" as CFString)
         if result != .success { route += " (AX \(result.rawValue))" }
-        // Menu actions are processed on the receiving app's run loop; keep
-        // the staged clipboard alive until it has read the text.
-        try? await Task.sleep(nanoseconds:450_000_000)
+        if restoreClipboard { try? await Task.sleep(nanoseconds:450_000_000) }
         return .sent
     }
 
@@ -406,7 +408,8 @@ struct Destination {
         }
         guard !Task.isCancelled, unchanged() else { return changed }
         guard backup.stage(text) else { return .bubble("Clipboard busy") }
-        defer { backup.restore() }
+        let restoreClipboard = UserDefaults.standard.bool(forKey:"restoreClipboardAfterPaste")
+        defer { if restoreClipboard { backup.restore() } }
         // Some Edit menus are disabled until plain text is on the clipboard.
         // Allow browser renderers to see the new clipboard before posting Cmd-V.
         do { try await Task.sleep(nanoseconds:preferPaste ? 65_000_000 : 25_000_000) }
@@ -442,7 +445,7 @@ struct Destination {
             up.post(tap:.cghidEventTap)
             return await observe(native:false)
         }
-        backup.restore()
+        if restoreClipboard { backup.restore() }
         if !containerOnly, !nativeFirst, let result = await insert(text) { return result }
         return .bubble(canPost ? "Paste unavailable" : "No Paste · Post denied")
     }
