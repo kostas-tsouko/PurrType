@@ -32,7 +32,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
     private let bar = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     private lazy var idleBarIcon = IslandView.menuBarIcon(recording:false)
     private lazy var recordingBarIcon = IslandView.menuBarIcon(recording:true)
-    private let setup = NSWindow(contentRect:NSMakeRect(0,0,460,590),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    private let setup = NSWindow(contentRect:NSMakeRect(0,0,560,720),styleMask:[.titled,.closable],backing:.buffered,defer:false)
     private let island = IslandView(frame:NSMakeRect(0,0,250,50))
     private let panel = NSPanel(contentRect:NSMakeRect(0,0,250,50),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     private let review = NSPanel(contentRect:NSMakeRect(0,0,410,236),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
@@ -94,7 +94,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         setup.title = "PurrType"
         setup.isReleasedWhenClosed = false
         setup.contentViewController = NSHostingController(rootView:Setup(prefs:prefs))
-        setup.setContentSize(NSSize(width:480,height:660))
+        setup.setContentSize(NSSize(width:560,height:720))
         setup.center()
         if !defaults.bool(forKey: "hasOnboarded") {
             // First run: open the setup window so onboarding is unmissable.

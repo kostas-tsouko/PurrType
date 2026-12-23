@@ -124,10 +124,10 @@ struct Setup: View {
                 else if !autoPasteReady { autoPasteCard }
                 else { readyLine }
                 shortcutCard
-                textModeRow
-                soundRow
-                engineCard
-                if prefs.engineMode == "cloud" { polishRow }
+                SetupCard(opacity: 0.06) { textModeRow }
+                SetupCard(opacity: 0.06) { soundRow }
+                SetupCard(opacity: 0.06) { engineCard }
+                if prefs.engineMode == "cloud" { SetupCard(opacity: 0.06) { polishRow } }
                 pasteEverywhereRow
                 Divider()
                 DisclosureGroup("Voice keywords", isExpanded: $showKeywords) {
@@ -138,7 +138,7 @@ struct Setup: View {
                 bottomBar
             }
             .padding(20)
-            .frame(width: 440)
+            .frame(width: 520)
         }
         .tint(.purple)
     }
@@ -146,8 +146,14 @@ struct Setup: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "cat.fill").font(.system(size: 34)).foregroundStyle(.purple)
+        HStack(spacing: 14) {
+            Image(nsImage: IslandView.logoImage(pixel: 3))
+                .renderingMode(.template)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 52, height: 46)
+                .padding(6)
+                .background(Color.accentColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text("PurrType").font(.title2.bold())
                 Text(prefs.cloudActive ? "Voxtral 3.1 cloud · audio leaves this Mac" : "Voxtral dictation · private · on this Mac")

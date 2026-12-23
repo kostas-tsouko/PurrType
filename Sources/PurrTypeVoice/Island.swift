@@ -50,6 +50,26 @@ final class IslandView: NSView {
         return image
     }
 
+    // Pixel-cat logo for SwiftUI surfaces (Settings header, onboarding).
+    // Same grid as the menu bar icon, rendered larger as a template image
+    // so SwiftUI tints it with the theme accent color; eyes/nose stay
+    // transparent cutouts, exactly like the menu bar appearance.
+    static func logoImage(pixel: CGFloat = 3) -> NSImage {
+        let image = NSImage(size: NSSize(width: 16 * pixel + 4, height: 14 * pixel + 4), flipped: true) { _ in
+            NSColor.black.setFill()
+            for (row, line) in catGrid.enumerated() {
+                for (col, ch) in line.enumerated() where ch != "." && ch != "k" {
+                    NSRect(x: CGFloat(col) * pixel + 2, y: CGFloat(row) * pixel + 2,
+                           width: pixel, height: pixel).fill()
+                }
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "PurrType"
+        return image
+    }
+
     func cat(_ time: Double, happy: Bool, origin: NSPoint = NSPoint(x:18,y:11), size:CGFloat = 2, opacity:CGFloat = 1) {
         let colors: [Character:NSColor] = ["v": violet,"p":rose,"w":.white,"k":.black]
         // Keep the full ear silhouette anchored to the head during each blink.
