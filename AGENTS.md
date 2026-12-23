@@ -103,7 +103,7 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
    rawFallback) is logged via `Diagnostics` — counts and outcomes only,
    never transcript content.
 
-## Engine routing (local / auto / cloud skeleton)
+## Engine routing (local / auto / cloud)
 
 - Modes persist in UserDefaults `engineMode` (`local` default, `auto`,
   `cloud`); the Auto consent answer persists in `cloudConsent`
@@ -118,10 +118,14 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
   Settings); `declined`/`neverAsk` → local, never asked again. The offer's
   default button is "Keep On-Device"; it re-arms when pressure returns to
   normal.
-- Cloud configuration: `MISTRAL_API_KEY` (or `PURRTYPE_MISTRAL_API_KEY`) in
-  the app's environment. Finder/Spotlight launches do not inherit a shell
-  environment — launch from a Terminal (`bash run.sh` inherits it) or set it
-  via launchctl. Settings shows whether a key was found.
+- Cloud configuration: resolution order is environment (`MISTRAL_API_KEY` /
+  `PURRTYPE_MISTRAL_API_KEY`, development override) → login Keychain
+  (generic password, service `local.purrtype.mac`, account
+  `mistral-api-key`), written by the Settings key field
+  (`CloudConfig.saveKey` / `clearKey` / `hasStoredKey`). Finder launches
+  never inherit a shell environment, so distributed builds rely on the
+  Keychain entry. The stable signing identity keeps the item readable
+  across rebuilds.
 - Explicit `cloud` mode unloads the on-device model (~3 GB,
   `Speech.unload()`); a failed cloud take reloads it on demand and falls back
   automatically with a Settings feedback note.
@@ -144,6 +148,17 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
 - Measured on this M1 (docs/PERFORMANCE.md): cloud post-stop latency
   0.22–0.27 s vs local ~1.3 s floor; cloud connect 0.6–1.1 s overlaps the
   user's speech because the app connects when recording starts.
+
+## Product tiers (decided 2026-12-23)
+
+One codebase, two builds. **Free target** (public repo at showcase time):
+local model, custom keywords, smart formatting, cloud mode with the
+user's own Mistral key (Keychain field in Settings). **Pro target**
+(private): themes/cats, more languages, longer takes, and embedded cloud
+access for non-programmers — which requires a proxy server holding the
+Mistral key with per-user licenses and caps; never embed a raw key in a
+shipped binary. Repo split (public core+free / private pro) happens at
+showcase time; until then both targets can live in this private repo.
 
 ## Invariants — do not break
 
@@ -203,6 +218,11 @@ mocks), `Tests/Evaluation.swift` (62+ realistic dictations with stats runner).
 - User defaults domain `local.purrtype.mac` (`formatMode`, `voiceWords`,
   `engineMode`, `cloudConsent`, `developmentDiagnostics`, …). Diagnostics:
   `defaults write local.purrtype.mac developmentDiagnostics -bool YES`.
+- Mistral API key: login Keychain generic password (service
+  `local.purrtype.mac`, account `mistral-api-key`), or env
+  `MISTRAL_API_KEY` as development override. Inspect presence without
+  printing the secret:
+  `security find-generic-password -s local.purrtype.mac -a mistral-api-key`.
 - Signing: ad-hoc signatures pin TCC grants (Accessibility, PostEvent,
   Microphone) to each build's cdhash — every rebuild orphans them. The
   `PurrType Local Signing` self-signed identity (login Keychain) keeps the

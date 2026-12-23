@@ -1,6 +1,6 @@
 # PurrType 0.5.0
 
-A local English dictation app for Apple silicon. Speak into the purple cat island to turn speech into editable text. Mistral Voxtral Mini Realtime 4B runs through MLX Audio Swift on the Mac. Settings also offers an optional Mistral Cloud Voxtral 3.1 realtime engine for memory-restricted Macs — on-device stays the default and cloud always falls back to it. This is a development build, signed locally and unnotarized.
+A local English dictation app for Apple silicon. Speak into the purple cat island to turn speech into editable text. Mistral Voxtral Mini Realtime 4B runs through MLX Audio Swift on the Mac. Settings also offers an optional Mistral Cloud Voxtral 3.1 realtime engine for memory-restricted Macs — on-device stays the default and cloud always falls back to it. Cloud mode uses your own Mistral API key, saved in the Keychain from the Settings key field. This is a development build, signed locally and unnotarized.
 
 ## One working copy
 

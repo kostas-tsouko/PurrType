@@ -1,6 +1,9 @@
 import Foundation
+#if os(macOS)
+import Security
+#endif
 
-// MARK: Transcription engine routing (skeleton)
+// MARK: Transcription engine routing
 //
 // Three modes, persisted in UserDefaults:
 //   local — on-device Voxtral only (default: private, offline, free)
@@ -99,19 +102,70 @@ enum EngineRouter {
 // MARK: Cloud configuration (skeleton)
 
 enum CloudConfig {
-    // Supplied through the app's environment. Apps launched from Finder or
-    // Spotlight do not inherit a shell's environment — launch from a
-    // Terminal with the variable set (bash run.sh inherits it), or set it
-    // via launchctl for Finder launches.
+    // Resolution order: environment (development override) → Keychain
+    // (the Settings field real users fill in). Finder launches never
+    // inherit a shell environment, so distributed builds rely on the
+    // Keychain entry.
     static var apiKey: String? {
         let env = ProcessInfo.processInfo.environment
         for name in ["MISTRAL_API_KEY", "PURRTYPE_MISTRAL_API_KEY"] {
             if let value = env[name], !value.isEmpty { return value }
         }
+        #if os(macOS)
+        return keychainKey
+        #else
         return nil
+        #endif
     }
 
     static var isConfigured: Bool { apiKey != nil }
+
+    #if os(macOS)
+    // Generic-password item in the login Keychain, service = bundle ID.
+    // The stable "PurrType Local Signing" identity keeps this item
+    // readable across rebuilds.
+    private static let keychainService = "local.purrtype.mac"
+    private static let keychainAccount = "mistral-api-key"
+
+    static var hasStoredKey: Bool { keychainKey != nil }
+
+    private static var keychainKey: String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecReturnData as String: true
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let key = String(data: data, encoding: .utf8), !key.isEmpty else { return nil }
+        return key
+    }
+
+    @discardableResult
+    static func saveKey(_ key: String) -> Bool {
+        clearKey()
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecValueData as String: Data(trimmed.utf8)
+        ]
+        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func clearKey() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+    #endif
 
     // Voxtral 3.1 realtime streaming over WebSocket (verified against the
     // live API, December 2026). Model goes in the query string.

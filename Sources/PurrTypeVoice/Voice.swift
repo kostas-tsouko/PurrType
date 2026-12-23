@@ -83,6 +83,16 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prefs.reveal = { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
         prefs.checkAccess = { [weak self] in self?.refresh() }
         prefs.pasteTest = { [weak self] in self?.testPaste() }
+        prefs.saveKey = { [weak self] key in
+            guard let self else { return }
+            self.prefs.feedback = CloudConfig.saveKey(key)
+                ? "API key saved in Keychain" : "Could not save the key to Keychain"
+            self.refresh()
+        }
+        prefs.clearKey = { [weak self] in
+            CloudConfig.clearKey()
+            self?.refresh()
+        }
         prefs.test = { [weak self] in self?.begin(held:false,manual:true) }
         prefs.recordWord = { [weak self] in
             guard let self else { return }
@@ -128,6 +138,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prefs.memoryPressure = pressure.level.label
         prefs.cloudReady = CloudConfig.isConfigured
         prefs.cloudConsent = CloudConsent.stored().rawValue
+        prefs.keySaved = CloudConfig.hasStoredKey
     }
     @objc private func refreshVisiblePermissions() {
         guard setup.isVisible else { return }

@@ -50,6 +50,9 @@ final class Preferences: ObservableObject {
     @Published var cloudReady = false
     @Published var cloudActive = false
     @Published var cloudConsent = CloudConsent.stored().rawValue
+    @Published var keySaved = false
+    var saveKey: ((String) -> Void)?
+    var clearKey: (() -> Void)?
 }
 
 // Consistent card container used across the setup window.
@@ -97,6 +100,7 @@ struct Setup: View {
     @AppStorage("reduced") var reduced = false
     @State private var showKeywords = false
     @State private var showAdvanced = false
+    @State private var keyInput = ""
 
     private var autoPasteReady: Bool { prefs.accessibility && prefs.postEvents }
 
@@ -290,6 +294,27 @@ struct Setup: View {
             if prefs.engineMode == "auto" {
                 Text("Cloud answer: \(consentLabel)")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            if prefs.engineMode != "local" {
+                HStack(spacing: 8) {
+                    SecureField("Mistral API key", text: $keyInput)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            if !keyInput.isEmpty { prefs.saveKey?(keyInput); keyInput = "" }
+                        }
+                    Button(prefs.keySaved ? "Replace" : "Save") {
+                        prefs.saveKey?(keyInput)
+                        keyInput = ""
+                    }
+                    .disabled(keyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if prefs.keySaved {
+                        Button("Clear") { prefs.clearKey?() }
+                    }
+                }
+                Text(prefs.keySaved
+                     ? "Key saved in your Keychain — cloud mode is ready"
+                     : "Cloud needs a Mistral API key — create one free at console.mistral.ai")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

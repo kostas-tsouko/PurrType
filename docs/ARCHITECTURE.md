@@ -193,9 +193,12 @@ over its dataset.
   idle, never over Settings, default button "Keep On-Device"); declined or
   neverAsk → local, never asked again. The offer re-arms when pressure
   returns to normal.
-- Cloud config: `MISTRAL_API_KEY` / `PURRTYPE_MISTRAL_API_KEY` in the app
-  environment (`CloudConfig`). Finder launches do not inherit shell env —
-  launch from Terminal (`bash run.sh` inherits it) or via launchctl.
+- Cloud config (`CloudConfig`): environment `MISTRAL_API_KEY` /
+  `PURRTYPE_MISTRAL_API_KEY` (development override) → login Keychain
+  generic password (service `local.purrtype.mac`, account
+  `mistral-api-key`), written by the Settings key field
+  (`saveKey`/`clearKey`/`hasStoredKey`). Finder launches never inherit
+  shell env, so distributed builds use the Keychain entry.
 - Explicit `cloud` mode unloads the on-device model (`Speech.unload()`, ~3 GB
   freed); a failed cloud take reloads on demand and falls back automatically
   with a Settings feedback note. Auto mode keeps the model loaded until the
