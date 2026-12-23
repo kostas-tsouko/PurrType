@@ -139,25 +139,19 @@ enum ContentCheck {
     private static let structuredDrops: [String] = ["and","it's","it’s","it is"]
     private static let startDrops: Set<String> = ["okay","ok","so","well","basically","um","uh","ah","erm"]
 
-    // Fraction of input content tokens retained in the output (multiset
-    // intersection). Presentation cues (fillers, spoken commands,
-    // connectives, copula) are excluded from the input side — removing
-    // them is always allowed. Gates the cloud polish rewrite: it must keep
-    // at least CloudPolisher.minimumCoverage of dictated content words,
-    // otherwise the normal Clean output is used instead.
+    // Fraction of UNIQUE input content words retained in the output.
+    // Presentation cues (fillers, spoken commands, connectives, copula)
+    // are excluded from the input side — removing them is always allowed.
+    // Unique-word basis means collapsing an exact repetition ("keeps
+    // crashing" twice → once) costs nothing; only dropping a word that
+    // appears nowhere in the output counts as loss. Gates the cloud
+    // polish rewrite at CloudPolisher.minimumCoverage.
     static func coverage(_ input: String, _ output: String) -> Double {
         let skip = Set((globalDrops + structuredDrops + Array(startDrops)).flatMap { tokens($0) })
-        let source = tokens(input).filter { !skip.contains($0) }
+        let source = Set(tokens(input).filter { !skip.contains($0) })
         guard !source.isEmpty else { return 1.0 }
-        var remaining = Dictionary(tokens(output).map { ($0, 1) }, uniquingKeysWith: +)
-        var kept = 0
-        for token in source {
-            if let count = remaining[token], count > 0 {
-                kept += 1
-                remaining[token] = count - 1
-            }
-        }
-        return Double(kept) / Double(source.count)
+        let produced = Set(tokens(output))
+        return Double(source.intersection(produced).count) / Double(source.count)
     }
 
     static func preserves(_ input:String, _ output:String, plan:FormatPlan = FormatPlan(), cleanup:Bool = false) -> Bool {
