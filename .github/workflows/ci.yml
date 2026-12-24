@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Minimal permissions: read repository contents only. No secrets are used
+# anywhere in this workflow — pull requests from forks run the same steps.
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    # Apple Silicon is required: MLX Audio Swift only builds for arm64.
+    # macos-26 ships Xcode 27.x (Swift 6.3+ satisfies Package.swift's
+    # swift-tools-version 6.3). If this label is unavailable on your plan,
+    # use macos-15-arm64 and select Xcode 26.3+ in the step below.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Apple Silicon runner
+        run: |
+          arch=$(uname -m)
+          if [ "$arch" != "arm64" ]; then
+            echo "MLX Audio Swift requires an arm64 runner, got: $arch"
+            exit 1
+          fi
+
+      - name: Select newest Xcode and verify toolchain
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then
+            echo "No Xcode found in /Applications"
+            exit 1
+          fi
+          echo "Selected: $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: Resolve dependencies (locked by Package.resolved)
+        run: swift package resolve
+
+      - name: Run deterministic test suite
+        run: bash test.sh
+
+      # Unsigned build: run.sh assembles and signs the .app locally, so the
+      # raw product needs no identity. No signing secrets are required for
+      # ordinary pushes or pull requests. Compiler output is captured by the
+      # Actions log on failure.
+      - name: Release build (unsigned)
+        run: |
+          xcodebuild -scheme PurrTypeVoice -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath "$PWD/.build-xcode" -jobs 2 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
+            build

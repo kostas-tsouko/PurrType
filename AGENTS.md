@@ -33,6 +33,10 @@ cloud engine mode and is gated by local deterministic checks.
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -scheme PurrTypeVoice -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$PWD/.build-xcode" -jobs 2 build`
 - Never run the bare executable from an IDE: it changes the permission
   identity and breaks Accessibility grants. Always install via `run.sh`.
+- `bash release.sh` — reproducible release build into `dist/` (Developer ID,
+  hardened runtime, notarization, stapling, checksums). Credentials via env
+  vars; `DRY_RUN=1` validates the pipeline without them. Setup and
+  verification: `docs/RELEASING.md`. Never publish without authorization.
 
 ## Source map (Sources/PurrTypeVoice/)
 

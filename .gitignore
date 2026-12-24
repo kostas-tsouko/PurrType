@@ -17,3 +17,4 @@ xcuserdata/
 *.mp3
 .env
 .env.*
+dist/
