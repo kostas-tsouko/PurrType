@@ -12,6 +12,7 @@ final class Preferences: ObservableObject {
     @Published var accessReport = ""
     var checkAccess: (() -> Void)?
     var reveal: (() -> Void)?
+    var openPrivacy: ((String) -> Void)?
     var pasteTest: (() -> Void)?
     @Published var shortcutOK = true
     @Published var last = ""
@@ -211,7 +212,14 @@ struct OnboardingView: View {
                         .buttonStyle(.borderedProminent)
                 }
             }
-            Button("Recheck") { prefs.checkAccess?() }.controlSize(.small)
+            HStack(spacing: 16) {
+                Button("Recheck") { prefs.checkAccess?() }.controlSize(.small)
+                Button("Open Accessibility settings") { prefs.openPrivacy?("Accessibility") }.controlSize(.small)
+            }
+            if !prefs.feedback.isEmpty {
+                Text(prefs.feedback).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -334,6 +342,10 @@ struct Setup: View {
                 if !prefs.microphone { microphoneCard }
                 else if !autoPasteReady { autoPasteCard }
                 else { readyLine }
+                if !prefs.feedback.isEmpty {
+                    Text(prefs.feedback).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 SetupCard(opacity: 0.06) { engineCard }
                 DisclosureGroup("More options", isExpanded: $showMore) {
                     VStack(alignment: .leading, spacing: 14) {
@@ -399,6 +411,7 @@ struct Setup: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Allow microphone") { prefs.voice?() }
                     .buttonStyle(.borderedProminent).controlSize(.large)
+                Button("Open Microphone settings") { prefs.openPrivacy?("Microphone") }.controlSize(.small)
             }
         }
     }
@@ -416,7 +429,7 @@ struct Setup: View {
                 if !prefs.accessibility {
                     Button("Enable auto-paste") { prefs.access?() }
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                    Text("macOS will ask for Accessibility access. If PurrType is already listed there, remove the old entry first.")
+                    Text("macOS will ask for Accessibility access. If no prompt appears, open Accessibility settings and toggle PurrType on.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Button("Allow keyboard events") { prefs.postAccess?() }
@@ -426,6 +439,7 @@ struct Setup: View {
                 }
                 HStack(spacing: 16) {
                     Button("Recheck") { prefs.checkAccess?() }.controlSize(.small)
+                    Button("Open Accessibility settings") { prefs.openPrivacy?("Accessibility") }.controlSize(.small)
                     Button("Show app in Finder") { prefs.reveal?() }.controlSize(.small)
                 }
             }

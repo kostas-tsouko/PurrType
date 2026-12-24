@@ -106,6 +106,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         prefs.access = { [weak self] in self?.requestPasteAccess() }
         prefs.postAccess = { [weak self] in self?.requestPostAccess() }
         prefs.reveal = { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+        prefs.openPrivacy = { [weak self] kind in self?.privacy(kind) }
         prefs.checkAccess = { [weak self] in self?.refresh() }
         prefs.pasteTest = { [weak self] in self?.testPaste() }
         prefs.saveKey = { [weak self] key in
@@ -182,15 +183,30 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         } else if !CGPreflightPostEventAccess() {
             _ = CGRequestPostEventAccess()
         }
-        privacy("Accessibility")
         refresh()
+        bringWindowBack()
+        if !AXIsProcessTrusted() || !CGPreflightPostEventAccess() {
+            prefs.feedback = "If macOS didn't ask, open System Settings › Privacy & Security › Accessibility, toggle PurrType on, then Recheck."
+        }
     }
     private func requestPostAccess() {
         if !CGPreflightPostEventAccess() { _ = CGRequestPostEventAccess() }
         refresh()
-        // If the prompt was dismissed or denied, show the pane where the
-        // grant lives so the user is never stuck on a red status with no path.
-        if !CGPreflightPostEventAccess() { privacy("Accessibility") }
+        bringWindowBack()
+        // If the prompt was dismissed or denied, point at the pane where the
+        // grant lives — via the explicit button in Settings, never by
+        // stealing focus automatically.
+        if !CGPreflightPostEventAccess() {
+            prefs.feedback = "Keyboard events are still off. Open System Settings › Privacy & Security › Accessibility, toggle PurrType on, then Recheck."
+        }
+    }
+
+    // System permission prompts and panes can take focus; keep the setup
+    // window in front so it never "disappears" mid-setup.
+    private func bringWindowBack() {
+        guard setup.isVisible else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        setup.makeKeyAndOrderFront(nil)
     }
     func applicationDidBecomeActive(_ notification: Notification) { refresh() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -343,8 +359,14 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
             Task {
                 _ = await AVCaptureDevice.requestAccess(for:.audio)
                 refresh()
+                bringWindowBack()
             }
-        } else { privacy("Microphone") }
+        } else {
+            // Denied or restricted: never yank the user to System Settings
+            // automatically — point at the pane and let them open it.
+            prefs.feedback = "Microphone access is off. Open System Settings › Privacy & Security › Microphone, toggle PurrType on, then Recheck."
+            bringWindowBack()
+        }
     }
     private func load() {
         guard !prefs.loading, !prefs.modelReady else { return }
