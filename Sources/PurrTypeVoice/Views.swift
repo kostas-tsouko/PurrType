@@ -182,7 +182,7 @@ struct OnboardingView: View {
                          subtitle: "Private, offline, free. Voxtral runs locally on your Mac.",
                          tag: "local", icon: "lock.shield.fill")
             engineOption(title: "Cloud 3.1",
-                         subtitle: "Mistral Voxtral in the cloud — needs an API key and internet. Audio leaves this Mac. Useful on low-memory Macs.",
+                         subtitle: "Mistral Voxtral in the cloud — needs an API key and internet. Audio and vocabulary hints go to Mistral.",
                          tag: "cloud", icon: "cloud.fill")
             if engine == "cloud" {
                 HStack(spacing: 8) {
@@ -562,9 +562,9 @@ struct Setup: View {
 
     private var engineCaption: String {
         switch prefs.engineMode {
-        case "cloud": return "Streams audio to Mistral Voxtral 3.1 — needs a Mistral API key (saved in your Keychain) and internet. Audio leaves this Mac."
-        case "auto": return "On this Mac unless memory runs low — then asks once whether cloud is OK."
-        default: return "Voxtral runs on this Mac — private, offline, free."
+        case "cloud": return "Streams audio and vocabulary hints to Mistral Voxtral 3.1 — needs a Mistral API key (saved in your Keychain) and internet. Audio leaves this Mac."
+        case "auto": return "When memory runs low, Auto uses your saved choice. Cloud sends audio and vocabulary hints to Mistral."
+        default: return "Voxtral runs offline after the first model download."
         }
     }
 
@@ -626,8 +626,8 @@ struct Setup: View {
 
     private var pasteEverywhereRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Auto-paste everywhere", isOn: $pasteEverywhere)
-            Text("For apps PurrType can't verify, like web chats. Terminals and password fields are always refused.")
+            Toggle("Allow paste into unverified fields", isOn: $pasteEverywhere)
+            Text("PurrType blocks known terminals and detected secure fields. An unverified field may still be sensitive.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -679,7 +679,7 @@ struct Setup: View {
             SetupCard() {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Diagnostics", systemImage: "stethoscope").font(.headline)
-                    Text("Exports app version, Mac model, permissions and timing stats to your Desktop. Never includes dictated text or audio — you choose what to send.")
+                    Text("Exports app version, Mac model, permissions and timing stats to your Desktop. Review the report before sharing.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 12) {
                         Button("Export report") { prefs.exportDiagnostics?() }.controlSize(.small)
@@ -702,7 +702,7 @@ struct Setup: View {
                 .lineLimit(2).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             Spacer()
             Button("Mic test") { prefs.test?() }
-                .disabled(!prefs.modelReady || !prefs.microphone).controlSize(.small)
+                .disabled((!prefs.modelReady && !prefs.cloudActive) || !prefs.microphone).controlSize(.small)
             Button("Done") { NSApp.keyWindow?.orderOut(nil) }.buttonStyle(.borderedProminent)
         }
     }

@@ -14,6 +14,14 @@ func testEngineRouter() {
     precondition(cloudReady.engine == .cloud && !cloudReady.askAboutCloud, "cloud mode with key routes cloud")
     let cloudNoKey = EngineRouter.decide(mode: .cloud, consent: .undecided, pressure: .normal, cloudReady: false)
     precondition(cloudNoKey.engine == .local && cloudNoKey.note != nil, "cloud mode without key falls back with a note")
+    // Explicit Cloud unloads the local model. A local load may still be finishing.
+    for loading in [false, true] {
+        let menu = cloudReady.availability(modelReady: false, loading: loading)
+        precondition(menu == .start && menu.title == "Start dictation")
+    }
+    precondition(cloudNoKey.availability(modelReady: false, loading: true) == .loading)
+    precondition(cloudNoKey.availability(modelReady: false, loading: false) == .retry)
+    precondition(cloudNoKey.availability(modelReady: true, loading: false) == .start)
     // Auto at normal pressure always stays local and never asks.
     for consent in [CloudConsent.undecided, .accepted, .declined, .neverAsk] {
         let d = EngineRouter.decide(mode: .auto, consent: consent, pressure: .normal, cloudReady: true)

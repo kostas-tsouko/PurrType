@@ -1,93 +1,25 @@
-# PurrType Privacy
+# PurrType privacy
 
-PurrType is a local-first dictation app. This document states exactly what
-data exists, where it lives, and when it leaves your Mac. Last updated:
-December 2026.
+## Recording and transcription
 
-## Audio
+PurrType buffers microphone samples in memory for transcription and recovery. It does not intentionally save audio recordings. macOS manages virtual memory and may swap memory to disk.
 
-- Microphone audio is processed **in memory only** and is **never written to
-  disk** — no recordings, no temp files, no cache.
-- In the default **On this Mac** engine mode, audio is transcribed on-device
-  by Voxtral and never leaves your Mac. No network calls are made.
+- **On this Mac** downloads model files when needed. After setup, transcription can run offline. PurrType processes speech locally in this mode.
+- **Cloud** streams audio over an encrypted WebSocket to Mistral and sends the written forms of your voice keywords as vocabulary hints. Mistral receives your API key for authentication. Keys saved through Settings live in macOS Keychain. Development environment variables can override them.
+- **Auto** starts locally. If a key is available and memory pressure rises, PurrType can offer cloud processing. Accepting saves consent for future low-memory takes. Select On this Mac to keep transcription local.
+- **Fallback** may load or download the local model and retry a failed cloud take. Audio already transmitted remains subject to Mistral’s processing policies.
+- **AI polish** is off by default. When enabled on a cloud take in Clean mode, the app may send the cleaned transcript to Mistral Small if recognized fillers remain. Local validation rejects edits outside its rules. Review important wording.
 
-## Transcripts
+## Text delivery and storage
 
-- Dictated text lives **in memory** while the app runs.
-- To paste into other apps, the text is placed on the **system clipboard**
-  (`NSPasteboard.general`), like any copy-paste. If you use Apple's
-  Universal Clipboard / Handoff, clipboard content may sync to your other
-  signed-in Apple devices — that is macOS behavior, not PurrType.
-- The "copy original" recovery action and the diagnostics "Copy" button also
-  use the system clipboard, only when you click them.
-- Transcripts are **never logged, never written to disk, never included in
-  diagnostics**, and never sent anywhere in local mode.
+PurrType keeps recent text in memory for recovery. Paste and copy operations can put text on the system clipboard. Clipboard managers, Universal Clipboard and the receiving app may retain or sync that text. Voice keywords are stored as plaintext JSON in UserDefaults. Avoid putting secrets in them.
 
-## Cloud mode (opt-in)
+Accessibility lets PurrType inspect the focused field and deliver text. The app blocks recognized terminal apps and detected secure fields. With unverified paste enabled, it may send a paste shortcut without identifying the destination field. Use copy-only mode for sensitive workflows.
 
-- If you select **Cloud** (or approve a one-time cloud offer in Auto mode),
-  audio streams to Mistral's API (`api.mistral.ai`, Voxtral realtime
-  transcription) over an encrypted WebSocket. **Audio leaves your Mac** in
-  this mode; Mistral's own privacy policy applies to that processing.
-- Your API key is stored in the **macOS Keychain** (service `local.purrtype.mac`,
-  account `mistral-api-key`), never in the app binary or in plain files.
-  A `MISTRAL_API_KEY` environment variable can override it for development.
-- If you enable **AI polish** (cloud mode only, off by default), the cleaned
-  transcript is additionally sent to a Mistral text model
-  (`mistral-small-latest`) to be rewritten shorter — but only when the
-  cleaned transcript still contains recognized filler words that can be
-  safely removed; clean dictations never reach the text model. The rewrite replaces the
-  Clean output only if local checks confirm — character by character, at each
-  filler's original position — that it deleted nothing but recognized
-  filler occurrences: hesitation sounds ("um", "uh", "ähm"…) may be removed
-  anywhere they appear standalone; discourse markers ("okay", "so", "well",
-  "honestly", "like", "you know", "I mean"…) only when set off by punctuation,
-  and never inside quotes, code or command arguments. Every other character —
-  words, punctuation, casing, operators, signs, numbers — must survive exactly,
-  sentence-ending punctuation must match, and protected words ("only", "unless",
-  "until", "except", "before", "after", "if", "when", "must", "should",
-  "may", "never"…), numbers, negations, names, code, URLs and quoted text
-  must all be intact. Any check failure — or any polish error or timeout —
-  keeps the normal Clean output. These checks are strictly conservative:
-  they reject any rewrite whose safety cannot be established, but they
-  cannot guarantee meaning preservation in every case. Review important
-  dictations before sending.
-- Local mode remains fully offline and private; cloud is always your choice.
+## Diagnostics
 
-## Voice keywords
+The app keeps recent technical events in memory. Development logging can also write events to the system log. PurrType does not automatically upload diagnostics.
 
-- Word replacements you teach PurrType are stored as **plaintext JSON in
-  macOS UserDefaults** (`~/Library/Preferences/local.purrtype.mac.plist`).
-- They are readable by anything running as your user account and are
-  protected at rest by your login password / FileVault. We recommend keeping
-  FileVault enabled.
-- This was a deliberate choice: keywords are low-sensitivity word pairs, and
-  plaintext keeps the app simple and your data easy to inspect and back up.
+The app can write a session marker, exception stack symbols and MetricKit counts to `~/Library/Application Support/PurrType/`. Older crash files may contain exception reasons. Reports indicate whether a crash file exists and omit its contents.
 
-## Diagnostics (metrics only, opt-in export)
-
-- A small in-memory ring buffer records **technical metrics only** — timings,
-  engine choices, permission states, event counts. **No audio and no
-  transcript content is ever recorded.**
-- Nothing leaves your Mac automatically. There is no telemetry, no analytics,
-  no crash reporting service.
-- Only when you explicitly click **Export** or **Copy** in Settings ›
-  Advanced does PurrType write a report file
-  (`PurrType-diagnostics-<date>.txt`) to
-  `~/Library/Application Support/PurrType/` — you then choose where it goes
-  (e.g. a GitHub issue you file yourself).
-- The same folder holds crash-debugging files (`session.active` sentinel,
-  `last-crash.txt`, `metricKit.txt`) — system information and metrics only,
-  never dictation content. You can delete the folder at any time.
-
-## Summary
-
-| Data | Where it lives | Leaves your Mac? |
-|---|---|---|
-| Audio | RAM only | Only in opt-in cloud mode |
-| Transcripts | RAM + system clipboard | Only if you paste/send them yourself |
-| Voice keywords | Preferences plist (plaintext) | No |
-| API key | macOS Keychain | No (used to call Mistral in cloud mode) |
-| Diagnostics | RAM; files only on your explicit export | Only when you share them |
-
-Questions or reports: open an issue on the project's GitHub repository.
+Export writes a report to the Desktop. Copy places one on the clipboard. Reports include system details, permission states, engine choices, timing and recent events. Review them before sharing, especially in public issues.

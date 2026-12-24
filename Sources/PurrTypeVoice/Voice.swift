@@ -10,8 +10,8 @@ import MetricKit
 final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricManagerSubscriber {
     static func main() {
         NSSetUncaughtExceptionHandler { exception in
-            let report = "exception: \(exception.name.rawValue)\nreason: \(exception.reason ?? "")\n"
-                + exception.callStackSymbols.joined(separator: "\n")
+            // Exception reasons can contain user input.
+            let report = exception.callStackSymbols.joined(separator: "\n")
             try? report.write(
                 to: DiagnosticsReport.supportDirectory().appendingPathComponent("last-crash.txt"),
                 atomically: true, encoding: .utf8)
@@ -240,7 +240,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         } else {
             prefs.cloudActive = false
             if mode == .cloud {
-                prefs.feedback = "Cloud mode needs MISTRAL_API_KEY in the app environment · using on-device Voxtral"
+                prefs.feedback = "Cloud mode needs a Mistral API key in Settings · using on-device Voxtral"
             }
             load()
         }
@@ -265,7 +265,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         cloudOfferShown = true
         let alert = NSAlert()
         alert.messageText = "Memory is low — try cloud transcription?"
-        alert.informativeText = "PurrType normally transcribes on this Mac. Cloud mode streams your audio to Mistral Voxtral 3.1 and frees about 3 GB of memory. Audio leaves this Mac while cloud mode is used. You can change this anytime in Settings."
+        alert.informativeText = "PurrType normally transcribes on this Mac. If you accept, Auto sends audio and vocabulary hints to Mistral during this and future periods of high memory pressure. Auto keeps the local model loaded for fallback. You can change this anytime in Settings."
         alert.addButton(withTitle: "Keep On-Device")
         alert.addButton(withTitle: "Use Cloud")
         alert.addButton(withTitle: "Don't Ask Again")
@@ -309,10 +309,9 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
             "previous session ended unexpectedly: \(previousCrash)"
         ]
         let dir = DiagnosticsReport.supportDirectory()
-        if let crash = try? String(contentsOf: dir.appendingPathComponent("last-crash.txt"), encoding: .utf8) {
-            extra.append("")
-            extra.append("last exception:")
-            extra.append(crash)
+        // Older crash files may include exception reasons.
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("last-crash.txt").path) {
+            extra.append("Local crash report available")
         }
         if let summaries = try? String(contentsOf: dir.appendingPathComponent("metricKit.txt"), encoding: .utf8),
            !summaries.isEmpty {
@@ -421,7 +420,8 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
             item("Copy text",#selector(copyText))
             item("Discard",#selector(discard))
         } else {
-            item(prefs.modelReady ? "Start dictation" : prefs.loading ? "Preparing Voxtral…" : "Retry loading",#selector(startMenu),!prefs.loading)
+            let availability = engineDecision.availability(modelReady: prefs.modelReady, loading: prefs.loading)
+            item(availability.title, #selector(startMenu), availability != .loading)
         }
         if current == nil && !rawRecovery.isEmpty {
             item("Copy original transcript",#selector(copyOriginal))
@@ -440,8 +440,16 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         item("Settings…",#selector(settings),current == nil)
         item("Quit PurrType",#selector(quit))
     }
+    private var engineDecision: EngineDecision {
+        EngineRouter.decide(mode: EngineMode.stored(), consent: CloudConsent.stored(),
+                                           pressure: pressure.level, cloudReady: CloudConfig.isConfigured)
+    }
+
     @objc private func startMenu() {
-        if !prefs.modelReady { load(); return }
+        guard engineDecision.availability(modelReady: prefs.modelReady, loading: prefs.loading) == .start else {
+            load()
+            return
+        }
         Task { await Task.yield(); begin(held:false,manual:false) }
     }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -530,13 +538,12 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         pasteTestJob = nil
         guard pending.isEmpty else { position(review); return }
         screen = NSScreen.main
-        let decision = EngineRouter.decide(mode: EngineMode.stored(), consent: CloudConsent.stored(),
-                                           pressure: pressure.level, cloudReady: CloudConfig.isConfigured)
+        let decision = engineDecision
         sessionEngine = decision.engine
         sessionNote = decision.note ?? ""
         pendingCloudOffer = decision.askAboutCloud
         Diagnostics.event("engine","mode=\(EngineMode.stored().rawValue) pressure=\(pressure.level.label) choice=\(sessionEngine)")
-        guard prefs.modelReady || sessionEngine == .cloud else { flash("Model loading…"); settings(); return }
+        guard decision.availability(modelReady: prefs.modelReady, loading: prefs.loading) == .start else { flash("Model loading…"); settings(); return }
         refresh()
         guard prefs.microphone else { settings(); permission(); return }
         resetUI()

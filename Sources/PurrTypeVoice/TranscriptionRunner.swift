@@ -1,12 +1,6 @@
 import Foundation
 
-// Transcription job for one take: runs the chosen engine and performs the
-// automatic cloud → on-device fallback. Extracted from the job task in
-// Voice.begin so the fallback logic has exactly one home. Speech and
-// CloudSpeech are actors; this is a plain namespace of async functions.
-//
-// Not part of the test.sh concatenation (it references the MLX-backed
-// actors); the fallback path is covered by docs/MANUAL-VERIFICATION.md.
+// A consumed audio stream cannot be read twice. Cloud failures carry samples for local replay.
 enum TranscriptionRunner {
     struct Request {
         let stream: AudioFeed
@@ -43,7 +37,7 @@ enum TranscriptionRunner {
             // Automatic fallback. When the cloud engine consumed audio,
             // replay its buffered 16 kHz samples through the on-device
             // engine; otherwise the stream is untouched.
-            Diagnostics.event("engine", "cloudFailed=\(failure.reason) replaySamples=\(failure.replaySamples?.count ?? 0)")
+            Diagnostics.event("engine", "cloudFailed=true replaySamples=\(failure.replaySamples?.count ?? 0)")
             var reloaded = false
             if !(await speech.isLoaded) {
                 try await speech.load()

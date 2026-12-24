@@ -56,8 +56,25 @@ enum EngineChoice: Equatable, Sendable {
     case local, cloud
 }
 
+enum DictationAvailability: Equatable {
+    case start, loading, retry
+
+    var title: String {
+        switch self {
+        case .start: return "Start dictation"
+        case .loading: return "Preparing Voxtral…"
+        case .retry: return "Retry loading"
+        }
+    }
+}
+
 struct EngineDecision: Equatable, Sendable {
     let engine: EngineChoice
+    func availability(modelReady: Bool, loading: Bool) -> DictationAvailability {
+        if engine == .cloud || modelReady { return .start }
+        return loading ? .loading : .retry
+    }
+
     let askAboutCloud: Bool
     let note: String?
 }
