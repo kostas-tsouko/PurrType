@@ -12,9 +12,13 @@
 | --- | --- | --- |
 | Press the hotkey and talk naturally — fillers and all | Hesitation fillers removed, punctuation and paragraphs tidied — your wording untouched | Text lands in whatever field you clicked; terminals and password fields are always refused |
 
-*Speak, stop — the cleaned text lands in your field:*
+### Watch PurrType in action
 
-![PurrType demo: the recording island animates while you speak, then the cleaned text appears in the target field](docs/images/demo.gif)
+[![PurrType dictating a debugging prompt into Apple Notes](docs/images/purrtype-preview.gif)](docs/images/purrtype-demo.mp4)
+
+[Watch the full 20-second demo with sound](docs/images/purrtype-demo.mp4)
+
+This recording shows Cloud 3.1 in Apple Notes. The dictation is sped up to match the added Mac voiceover. The paste plays at normal speed.
 
 ## What it does
 
