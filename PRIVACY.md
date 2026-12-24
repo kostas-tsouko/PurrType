@@ -34,9 +34,14 @@ December 2026.
   A `MISTRAL_API_KEY` environment variable can override it for development.
 - If you enable **AI polish** (cloud mode only, off by default), the cleaned
   transcript is additionally sent to a Mistral text model
-  (`mistral-small-latest`) to be rewritten shorter. The rewrite is kept only
-  if a local check confirms it preserves at least 90% of your dictated words
-  and all code/URLs — otherwise you receive the normal Clean output.
+  (`mistral-small-latest`) to be rewritten shorter. The rewrite replaces the
+  Clean output only if local checks pass: it must be a deletion-only edit
+  (every word in the same order), retain at least 90% of content words (70%
+  for heavy-slop dictations), and preserve all code/URLs, numbers, negations
+  and names. Any check failure — or any polish error or timeout — keeps the
+  normal Clean output. These checks are heuristic: they catch reordering,
+  invented words and dropped facts, but cannot guarantee meaning preservation
+  in every case. Review important dictations before sending.
 - Local mode remains fully offline and private; cloud is always your choice.
 
 ## Voice keywords

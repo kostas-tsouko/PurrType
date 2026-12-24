@@ -47,9 +47,9 @@ cloud engine mode and is gated by local deterministic checks.
 | `SessionFlow.swift` | Session phases, `Diagnostics` (metrics-only ring buffer), `ClipboardGuard` |
 | `DiagnosticsReport.swift` | Diagnostics report: system info, permissions, crash sentinel, MetricKit, export — never transcript content |
 | `Clean.swift` | Mode resolution, `ProseCleanup`, punctuation/paragraph rules, `GrammarPolish` |
-| `FinalText.swift` | Literal masking, `FormatPlan`, strict content validation, `ContentCheck` (coverage, protected facts) |
+| `FinalText.swift` | Literal masking, `FormatPlan`, strict content validation, `ContentCheck` (ordered polish validation, protected facts) |
 | `SlopScore.swift` | Local slop bands (normal/little/heavy) gating cloud polish; cloud mode only |
-| `CloudPolisher.swift` | Opt-in cloud rewrite (mistral-small-latest) with coverage/literal/protected-facts gates |
+| `CloudPolisher.swift` | Opt-in cloud rewrite (mistral-small-latest) with order/retention/literal/protected-facts gates |
 | `Sounds.swift` | Start/stop chimes via macOS system sounds; Settings toggle, default on |
 | `Vocabulary.swift`, `WordEditor.swift` | Voice keyword replacements (heard → written) |
 | `Destination.swift`, `PastePolicy.swift` | Focused-field detection, paste transport, safety policy |
@@ -57,7 +57,8 @@ cloud engine mode and is gated by local deterministic checks.
 
 Tests: `test.swift` (unit fixtures), `Tests/ProseCleanup.swift` (production
 cleanup), `Tests/ReliabilityTests.swift` (stream/flow mocks),
-`Tests/EngineTests.swift` (router table), `Tests/DiagnosticsTests.swift`.
+`Tests/EngineTests.swift` (router table), `Tests/DiagnosticsTests.swift`,
+`Tests/PolishSafetyTests.swift` (adversarial polish rewrites).
 
 ## Invariants — do not break
 
@@ -70,9 +71,10 @@ cleanup), `Tests/ReliabilityTests.swift` (stream/flow mocks),
 - Local cleanup is deterministic, rule-based and millisecond-fast: no
   network, no model calls, no transcript logging. The single exception is
   the opt-in cloud AI polish (cloud engine mode only): the rewrite replaces
-  the Clean output only when ALL local gates pass (slop band, unique-word
-  coverage, literal preservation, protected facts: numbers, negations,
-  names). Local mode never makes model calls.
+  the Clean output only when ALL local gates pass (slop band, ordered
+  subsequence + ordered retention, literal preservation, protected facts:
+  numbers, negations, names) — see `ContentCheck.judgePolish`. Local mode
+  never makes model calls.
 - Diagnostics never include dictated text or audio — metrics only, leaving
   the Mac only on explicit user action.
 - Engine routing never loses a dictation: cloud failure always falls back

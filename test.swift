@@ -176,21 +176,38 @@ let dropBoth = FinalText.prepare(raw: "the the button", mode: "cleanup", vocabul
 precondition(dropBoth.usedRaw, "dropping both copies must be rejected")
 print("Validator rejection checks passed.")
 
-// Cloud polish coverage gate: a rewrite must retain >= 90% of dictated
-// content words; fillers and presentation cues never count against it.
-let covFull = ContentCheck.coverage("the button is broken and the validation message is missing",
-                                    "the button is broken and the validation message is missing")
-precondition(covFull == 1.0)
-let covDrop = ContentCheck.coverage("the button is broken and the validation message is missing",
-                                    "the button is broken")
-precondition(covDrop < 0.9, "dropping most content must fail the 90% gate")
-let covFiller = ContentCheck.coverage("um the button is broken", "the button is broken")
-precondition(covFiller == 1.0, "fillers are excluded from the coverage denominator")
-let covRepeat = ContentCheck.coverage("the build is slow the build is slow", "the build is slow")
-precondition(covRepeat == 1.0, "collapsing an exact repetition must not count as loss")
-let covUnique = ContentCheck.coverage("the build is slow and the cache is stale", "the build is slow")
-precondition(covUnique < 0.9, "dropping a unique content clause must fail the gate")
-print("Coverage gate checks passed.")
+// Cloud polish validation: rewrites must be deletion-only edits — an
+// ordered subsequence of the input — and retain enough content words
+// (multiset, order-aware). Fillers never count against retention.
+precondition(ContentCheck.isOrderedSubsequence("the button is broken", "the button is broken"))
+precondition(ContentCheck.isOrderedSubsequence("um the button is broken", "the button is broken"))
+precondition(!ContentCheck.isOrderedSubsequence("do not send to alice send to bob",
+                                                "send to alice do not send to bob"),
+             "swapped recipients must fail the ordered-subsequence check")
+precondition(!ContentCheck.isOrderedSubsequence("fix the button", "fix the button and update tests"),
+             "invented words must fail the ordered-subsequence check")
+precondition(!ContentCheck.isOrderedSubsequence("fix the button", ""), "empty rewrites must fail")
+let retFull = ContentCheck.orderedRetention("the button is broken and the validation message is missing",
+                                            "the button is broken and the validation message is missing")
+precondition(retFull == 1.0)
+let retDrop = ContentCheck.orderedRetention("the button is broken and the validation message is missing",
+                                            "the button is broken")
+precondition(retDrop < 0.9, "dropping most content must fail the 90% gate")
+let retFiller = ContentCheck.orderedRetention("um the button is broken", "the button is broken")
+precondition(retFiller == 1.0, "fillers are excluded from the retention denominator")
+let retRepeat = ContentCheck.orderedRetention("the build is slow the build is slow", "the build is slow")
+precondition(retRepeat < 0.9, "collapsing an exact repetition now counts as loss (multiset basis)")
+let retUnique = ContentCheck.orderedRetention("the build is slow and the cache is stale", "the build is slow")
+precondition(retUnique < 0.9, "dropping a unique content clause must fail the gate")
+// Retention alone is not sufficient: the swapped-recipient rewrite keeps
+// 75% ordered retention, which is why the subsequence check is load-bearing.
+let retSwapped = ContentCheck.orderedRetention("do not send to alice send to bob",
+                                               "send to alice do not send to bob")
+precondition(retSwapped >= 0.70, "demonstrates retention alone would pass the heavy gate")
+precondition(!ContentCheck.judgePolish("do not send to alice send to bob",
+                                       "send to alice do not send to bob",
+                                       minimumRetention: 0.70).accepted)
+print("Ordered polish validation checks passed.")
 
 // Slop score bands, tuned on real dictation passages (Dec 2026).
 let slopNormal = "I need to fix the login page. The first issue is that the button does not work. The second issue is that the validation message is missing. Make sure you don't change the backend. And don't add any new dependencies."

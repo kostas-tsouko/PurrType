@@ -275,7 +275,7 @@ struct Setup: View {
     private var polishRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("AI polish (cloud)", isOn: $cloudPolish).font(.callout)
-            Text("A Mistral text model rewrites your transcript shorter. Kept only if it preserves at least 90% of your words — otherwise you get the normal Clean output. Sends text to Mistral.")
+            Text("A Mistral text model rewrites your transcript shorter (fillers and discourse markers only). Kept only if local checks pass — same word order, 70–90% of content words retained, numbers/names/negations/code intact — otherwise you get the normal Clean output. The checks catch most meaning changes but can't guarantee all of them. Sends text to Mistral.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -320,11 +320,11 @@ struct Setup: View {
         }
     }
 
-    // MARK: Transcription engine (local / auto / cloud skeleton)
+    // MARK: Transcription engine (local / auto / cloud)
 
     private var engineCaption: String {
         switch prefs.engineMode {
-        case "cloud": return "Streams audio to Mistral Voxtral 3.1 — needs MISTRAL_API_KEY in the app environment and internet. Audio leaves this Mac."
+        case "cloud": return "Streams audio to Mistral Voxtral 3.1 — needs a Mistral API key (saved in your Keychain) and internet. Audio leaves this Mac."
         case "auto": return "On this Mac unless memory runs low — then asks once whether cloud is OK."
         default: return "Voxtral runs on this Mac — private, offline, free."
         }

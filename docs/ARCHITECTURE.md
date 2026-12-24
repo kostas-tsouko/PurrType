@@ -172,18 +172,30 @@ exact-literal option.
 - `CloudPolisher.swift` rewrites the cleaned transcript via
   `mistral-small-latest` chat completions (POST
   `https://api.mistral.ai/v1/chat/completions`, 30 s timeout, silent
-  failure → Clean output). System prompt: conservative editing, remove at
-  most 10% of the words, band-matched "keep at least N% of the original
-  words unchanged", never change or remove numbers, names or negations,
-  plus 3 few-shot messages (2 rewrites + 1 leave-unchanged).
-- The rewrite replaces the Clean output only if ALL gates pass:
-  `ContentCheck.coverage` (unique content words) ≥ band gate,
-  `LiteralText.preservesLiterals`, and `ContentCheck.protectedFactsIntact`
-  — all-or-nothing survival of every number (digits + number words
-  normalized, "three" = "3"), negation and mid-sentence capitalized name.
+  failure → Clean output). System prompt: filler/discourse-marker removal
+  only, band-matched "keep at least N% of the original words unchanged, in
+  their original order", never reorder/rephrase/add, never collapse
+  repetitions, never change numbers, names or negations, plus 3 few-shot
+  messages (2 rewrites + 1 leave-unchanged).
+- The rewrite replaces the Clean output only if `ContentCheck.judgePolish`
+  accepts it — ALL of: ordered subsequence (every rewrite token appears in
+  the input in the same relative order; deletion-only edits — rejects
+  reordering, rewording and invented words), ordered retention
+  (LCS-based, multiset content words, presentation cues excluded) ≥ band
+  gate, `LiteralText.preservesLiterals`, and
+  `ContentCheck.protectedFactsIntact` — all-or-nothing survival of every
+  number (digits + number words normalized, "three" = "3"), negation and
+  mid-sentence capitalized name. Validation compares the rewrite against
+  the cleaned text the model received. Any failure or polish error keeps
+  the Clean output. The old unique-word `coverage` gate was removed after
+  it accepted a recipient-swapping rewrite ("do not send to alice send to
+  bob" → "send to alice do not send to bob"); regression tests live in
+  `Tests/PolishSafetyTests.swift`. The checks are heuristic — they cannot
+  guarantee meaning preservation in every case (documented in README and
+  PRIVACY.md).
 - Prompt instructions steer but the local gates enforce — models cannot
   count reliably (measured: the retention instruction improved heavy-slop
-  coverage 0.688 → 0.875). Both are needed.
+  word retention 0.688 → 0.875). Both are needed.
 
 ## 9. Slop bands (SlopScore.swift)
 
@@ -196,11 +208,11 @@ whether the cloud polish call is worth its cost:
   tangent/hedging markers ("so like", "honestly", "i think",
   "and then we'll see"…), repeated 3-word shingles, run-on length.
 - Bands: normal (<0.25) → no cloud text call, Clean output only;
-  little (0.25–0.45) → polish at 0.90 coverage gate; heavy (≥0.45) →
+  little (0.25–0.45) → polish at 0.90 ordered-retention gate; heavy (≥0.45) →
   polish at 0.70 gate (user-chosen; 65% was considered and rejected —
   meaning loss becomes routine at that retention).
 - Thresholds tuned on real passages Dec 2026; Diagnostics logs
-  band+score+coverage for retuning from real usage.
+  band+score+retention for retuning from real usage.
 
 ## 10. Product decisions (recorded Dec 2026)
 

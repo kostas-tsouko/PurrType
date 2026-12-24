@@ -137,24 +137,83 @@ enum ContentCheck {
     private static let structuredDrops: [String] = ["and","it's","it’s","it is"]
     private static let startDrops: Set<String> = ["okay","ok","so","well","basically","um","uh","ah","erm"]
 
-    // Fraction of UNIQUE input content words retained in the output.
-    // Presentation cues (fillers, spoken commands, connectives, copula)
-    // are excluded from the input side — removing them is always allowed.
-    // Unique-word basis means collapsing an exact repetition ("keeps
-    // crashing" twice → once) costs nothing; only dropping a word that
-    // appears nowhere in the output counts as loss. Gates the cloud
-    // polish rewrite at CloudPolisher.minimumCoverage.
-    static func coverage(_ input: String, _ output: String) -> Double {
-        let skip = Set((globalDrops + structuredDrops + Array(startDrops)).flatMap { tokens($0) })
-        let source = Set(tokens(input).filter { !skip.contains($0) })
+    // Presentation cues (fillers, spoken commands, connectives) never count as
+    // content loss — removing them is always allowed.
+    private static let presentationCues: Set<String> =
+        Set((globalDrops + structuredDrops + Array(startDrops)).flatMap { tokens($0) })
+
+    // MARK: Cloud polish rewrite validation (conservative, order-aware)
+    //
+    // Unique-word coverage cannot see reordering or scope: "do not send to
+    // alice send to bob" rewritten as "send to alice do not send to bob" kept
+    // 100% of unique words and every negation while inverting both instructions.
+    // Polish rewrites are therefore accepted only as deletion-only edits:
+    //   1. Ordered subsequence — every token of the rewrite must appear in the
+    //      input in the same relative order (all tokens, duplicates kept).
+    //      Reordering, rewording and invented words all fail here.
+    //   2. Ordered retention — LCS-based fraction of input content tokens
+    //      (presentation cues excluded, duplicates counted) that survive.
+    //      Collapsing repeated clauses costs retention, unlike unique-word
+    //      coverage. Gated per slop band by CloudPolisher.
+    //   3. Literals and protected facts — unchanged all-or-nothing checks.
+    // When preservation cannot be established reliably, the rewrite is rejected
+    // and the deterministic Clean output is kept.
+
+    static func isOrderedSubsequence(_ input: String, _ output: String) -> Bool {
+        let source = tokens(input)
+        let produced = tokens(output)
+        guard !produced.isEmpty else { return false }
+        var index = 0
+        for token in produced {
+            while index < source.count && source[index] != token { index += 1 }
+            guard index < source.count else { return false }
+            index += 1
+        }
+        return true
+    }
+
+    static func orderedRetention(_ input: String, _ output: String) -> Double {
+        let source = tokens(input).filter { !presentationCues.contains($0) }
+        let produced = tokens(output).filter { !presentationCues.contains($0) }
         guard !source.isEmpty else { return 1.0 }
-        let produced = Set(tokens(output))
-        return Double(source.intersection(produced).count) / Double(source.count)
+        guard source.count * produced.count <= 4_000_000 else { return 0.0 }
+        // LCS length over content tokens; two rows are enough.
+        var previous = [Int](repeating: 0, count: produced.count + 1)
+        for a in source {
+            var current = [Int](repeating: 0, count: produced.count + 1)
+            for (j, b) in produced.enumerated() {
+                current[j + 1] = a == b ? previous[j] + 1 : max(previous[j + 1], current[j])
+            }
+            previous = current
+        }
+        return Double(previous[produced.count]) / Double(source.count)
+    }
+
+    struct PolishVerdict {
+        let accepted: Bool
+        let ordered: Bool
+        let retention: Double
+        let literals: Bool
+        let facts: Bool
+    }
+
+    // The single acceptance path for cloud polish rewrites. Every check must
+    // pass; any failure keeps the deterministic Clean output. The input is the
+    // text the polish model actually received (the validated Clean output), so
+    // each pipeline hop — raw → Clean → polish — is validated separately.
+    static func judgePolish(_ input: String, _ output: String, minimumRetention: Double) -> PolishVerdict {
+        let ordered = isOrderedSubsequence(input, output)
+        let retention = orderedRetention(input, output)
+        let literals = LiteralText.preservesLiterals(input, output)
+        let facts = protectedFactsIntact(input, output)
+        return PolishVerdict(accepted: ordered && retention >= minimumRetention && literals && facts,
+                             ordered: ordered, retention: retention,
+                             literals: literals, facts: facts)
     }
 
     // Hard all-or-nothing protection for polish rewrites: every number,
     // negation and mid-sentence capitalized name in the dictation must
-    // survive in the rewrite. Unlike the coverage percentage these never
+    // survive in the rewrite. Unlike the retention percentage these never
     // compromise — one lost "200", "don't" or "React" rejects the rewrite
     // and the Clean output is kept instead.
     private static let numberWords: [String: String] = [

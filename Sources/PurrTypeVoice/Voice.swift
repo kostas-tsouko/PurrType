@@ -210,7 +210,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         bar.button?.toolTip = "PurrType  " + prefs.shortcut
         applyEngineMode()
     }
-    // MARK: Transcription engine routing (local / auto / cloud skeleton)
+    // MARK: Transcription engine routing (local / auto / cloud)
 
     private func applyEngineMode() {
         let mode = EngineMode.stored()
@@ -734,18 +734,21 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
             if band == .normal {
                 Diagnostics.event("polish","skipped band=normal score=\(SlopScore.score(output.text))")
             } else {
-                let gate = band == .heavy ? CloudPolisher.heavyMinimumCoverage
-                                          : CloudPolisher.minimumCoverage
+                let gate = band == .heavy ? CloudPolisher.heavyMinimumRetention
+                                          : CloudPolisher.minimumRetention
                 do {
                     let polished = try await CloudPolisher.polish(text, minimumRetention: gate)
-                    let ratio = ContentCheck.coverage(output.text, polished)
-                    let literalsOK = LiteralText.preservesLiterals(output.text, polished)
-                    let factsOK = ContentCheck.protectedFactsIntact(output.text, polished)
-                    if ratio >= gate, literalsOK, factsOK {
-                        Diagnostics.event("polish","accepted band=\(band.rawValue) coverage=\(ratio)")
+                    // Validate the rewrite against the text the model actually
+                    // received (the validated Clean output). Acceptance requires
+                    // a deletion-only edit: ordered subsequence, band-gated
+                    // ordered retention, literals and protected facts — any
+                    // failure keeps the Clean output.
+                    let verdict = ContentCheck.judgePolish(text, polished, minimumRetention: gate)
+                    if verdict.accepted {
+                        Diagnostics.event("polish","accepted band=\(band.rawValue) retention=\(verdict.retention)")
                         text = polished
                     } else {
-                        Diagnostics.event("polish","rejected band=\(band.rawValue) coverage=\(ratio) literals=\(literalsOK) facts=\(factsOK)")
+                        Diagnostics.event("polish","rejected band=\(band.rawValue) ordered=\(verdict.ordered) retention=\(verdict.retention) literals=\(verdict.literals) facts=\(verdict.facts)")
                     }
                 } catch {
                     Diagnostics.event("polish","failed band=\(band.rawValue)")

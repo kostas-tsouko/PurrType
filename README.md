@@ -23,7 +23,7 @@
 - **Verbatim mode** — every word exactly as transcribed.
 - **Auto-paste everywhere** — text lands in whatever field you clicked (Accessibility, with a ⌘V fallback). Terminals and password fields are always refused.
 - **Voice keywords** — teach it your words once ("purr type" → "PurrType"); replacements apply everywhere.
-- **Optional cloud mode** — Voxtral 3.1 realtime for memory-restricted Macs, using your own Mistral API key (stored in the Keychain). Includes an opt-in **AI polish** that rewrites sloppy dictations shorter — gated by a local slop score and four safety checks (unique-word coverage, literal preservation, numbers, negations, names) so meaning is never silently lost. Normal dictations never touch the cloud text model at all.
+- **Optional cloud mode** — Voxtral 3.1 realtime for memory-restricted Macs, using your own Mistral API key (stored in the Keychain). Includes an opt-in **AI polish** that rewrites sloppy dictations shorter — kept only if local checks confirm a deletion-only edit (same word order, 70–90% of content words retained depending on slop, code/URLs, numbers, negations and names intact); anything else falls back to the normal Clean output. These checks catch most meaning changes but cannot guarantee all of them — review important dictations. Normal dictations never touch the cloud text model at all.
 - **Diagnostics** — metrics-only, exported only by you; crash capture; Report-issue button.
 
 ## Example

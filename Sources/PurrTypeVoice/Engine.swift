@@ -10,8 +10,9 @@ import Security
 //   auto  — on-device unless memory pressure is high; then offers cloud once
 //   cloud — always stream to Mistral Voxtral 3.1 (needs MISTRAL_API_KEY)
 //
-// The cloud engine (CloudSpeech.swift) is a stub that validates configuration
-// and fails fast; Voice falls back to the on-device engine automatically.
+// The cloud engine (CloudSpeech.swift) streams over WebSocket; every failure
+// carries the consumed 16 kHz samples so the take can be replayed through the
+// on-device engine automatically.
 
 enum EngineMode: String, Sendable {
     case local, auto, cloud
@@ -62,8 +63,9 @@ struct EngineDecision: Equatable, Sendable {
 }
 
 // Pure decision table — unit tested in Tests/EngineTests.swift.
-// Voice applies it once per take in begin(); the cloud stub then either
-// runs (future) or fails fast and the take continues on-device.
+// Voice applies it once per take in begin(); a failed cloud take falls back
+// to the on-device engine automatically, replaying buffered samples when the
+// stream was already consumed.
 enum EngineRouter {
     static func decide(mode: EngineMode, consent: CloudConsent,
                        pressure: MemoryLevel, cloudReady: Bool) -> EngineDecision {
@@ -99,7 +101,7 @@ enum EngineRouter {
     }
 }
 
-// MARK: Cloud configuration (skeleton)
+// MARK: Cloud configuration
 
 enum CloudConfig {
     // Resolution order: environment (development override) → Keychain
