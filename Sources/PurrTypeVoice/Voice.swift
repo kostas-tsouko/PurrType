@@ -478,7 +478,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         animationTimer?.invalidate()
         animationTimer = nil
         island.reduced = defaults.bool(forKey:"reduced") || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        island.entrance = now
+        island.entrance = nil
         island.needsDisplay = true
         guard !island.reduced else { return }
         let animation = Timer(timeInterval:1.0/60,target:self,selector:#selector(animateIsland),userInfo:nil,repeats:true)
@@ -487,7 +487,7 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
     }
     @objc private func animateIsland() {
         island.needsDisplay = true
-        if now-island.entrance >= IslandMotion.duration {
+        if let entrance = island.entrance, now-entrance >= IslandMotion.duration {
             animationTimer?.invalidate()
             animationTimer = nil
         }

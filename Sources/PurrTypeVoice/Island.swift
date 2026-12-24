@@ -3,7 +3,7 @@ import AppKit
 
 final class IslandView: NSView {
     var start = ProcessInfo.processInfo.systemUptime
-    var entrance = -Double.infinity
+    var entrance: Double? = -Double.infinity
     var thinking = false
     var happy = false
     var message = ""
@@ -92,9 +92,13 @@ final class IslandView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.current?.cgContext.clear(bounds)
-        let time = ProcessInfo.processInfo.systemUptime - start
+        let now = ProcessInfo.processInfo.systemUptime
+        let time = now - start
         let cycle = reduced ? 0 : time
-        let motion = IslandMotion.sample(elapsed:ProcessInfo.processInfo.systemUptime-entrance,reduced:reduced)
+        // Focus lookup can block the main thread before AppKit draws the first frame.
+        let firstFrame = entrance ?? now
+        entrance = firstFrame
+        let motion = IslandMotion.sample(elapsed:now-firstFrame,reduced:reduced)
         let width = CGFloat(motion.width), height = CGFloat(motion.height)
         let frame = NSRect(x:bounds.midX-width/2,y:bounds.midY-height/2,width:width,height:height)
         let outline = NSBezierPath(roundedRect:frame,xRadius:height/2,yRadius:height/2)
