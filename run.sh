@@ -22,16 +22,15 @@ fingerprint() {
         printf '%s\n' "$PURRTYPE_SIGN_IDENTITY"
     } | shasum -a 256 | cut -d' ' -f1
 }
-# Sign with the stable local identity when present so macOS permission
-# grants survive rebuilds (ad-hoc signatures pin grants to each build's
-# cdhash, orphaning them on every recompile). PURRTYPE_SIGN_IDENTITY
-# overrides; "-" forces ad-hoc.
+# Sign with the stable local identity so macOS permission grants survive
+# rebuilds (ad-hoc signatures pin grants to each build's cdhash, orphaning
+# them on every recompile). PURRTYPE_SIGN_IDENTITY overrides; "-" forces
+# ad-hoc. The identity is attempted directly at signing time: the old
+# find-certificate pre-check silently fell back to ad-hoc whenever the
+# keychain was locked or unreadable in that context, which orphaned
+# grants on every reinstall.
 if [[ -z "${PURRTYPE_SIGN_IDENTITY:-}" ]]; then
-    if security find-certificate -c "PurrType Local Signing" >/dev/null 2>&1; then
-        PURRTYPE_SIGN_IDENTITY="PurrType Local Signing"
-    else
-        PURRTYPE_SIGN_IDENTITY="-"
-    fi
+    PURRTYPE_SIGN_IDENTITY="PurrType Local Signing"
 fi
 stamp=Contents/Resources/source.sha256
 if [[ "$version" = "0.5.0" && -f "$app/$stamp" && "$(cat "$app/$stamp")" = "$(fingerprint)" && "$#" == 0 ]]; then
@@ -82,8 +81,25 @@ for f in "$products"/*.bundle "$products"/*.metallib; do
   ditto "$f" "$contents/Resources/$(basename "$f")"
 done
 identity="${PURRTYPE_SIGN_IDENTITY:--}"
-codesign --force --deep --sign "$identity" "$tmp/PurrType.app"
+if ! codesign --force --deep --sign "$identity" "$tmp/PurrType.app" 2>/dev/null; then
+    if [[ "$identity" == "-" ]]; then
+        echo "codesign failed." >&2
+        exit 1
+    fi
+    echo "warning: stable identity '$identity' unavailable right now (keychain locked?) — falling back to ad-hoc."
+    echo "warning: ad-hoc signatures pin permission grants to this build; you will need to re-grant after future rebuilds."
+    identity="-"
+    codesign --force --deep --sign "$identity" "$tmp/PurrType.app"
+fi
 codesign --verify --deep "$tmp/PurrType.app"
+# Capture first: grep -q on a pipe can SIGPIPE codesign, and with pipefail
+# that inverts the result.
+signature_dump=$(codesign -dv "$tmp/PurrType.app" 2>&1)
+if grep -q "Signature=adhoc" <<< "$signature_dump"; then
+    echo "Signature: ad-hoc — permission grants will NOT survive the next rebuild."
+else
+    echo "Signature: stable identity — permission grants survive rebuilds."
+fi
 ensure_quit
 backup=""
 if [[ -e "$app" || -L "$app" ]]; then
