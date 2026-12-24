@@ -19,11 +19,20 @@
 #   APPLE_API_KEY_PATH + APPLE_API_KEY_ID + APPLE_API_ISSUER_ID
 # Optional:
 #   PURRTYPE_ENTITLEMENTS          entitlements plist path, or "none"
+#                                  (dry-run only — production requires the
+#                                  audio-input entitlement)
+#   PURRTYPE_RELEASE_OUTPUT_DIR    override the output directory (used by
+#                                  scripts/test-release.sh to isolate tests
+#                                  from dist/ entirely)
 #   PURRTYPE_RELEASE_OVERWRITE=1   allow replacing an existing release
 #   PURRTYPE_SKIP_TESTS=1          skip test.sh (script checks only)
 #   DRY_RUN=1                      ad-hoc sign, skip notarize/staple; artifacts
 #                                  go to dist/dry-run/ with a NOT-NOTARIZED
 #                                  marker — never a production release
+# Publication order is app directory → zip → .sha256; the checksum file is
+# written LAST and acts as the commit marker — an interrupted publication
+# leaves no .sha256, so it can never be mistaken for a complete release,
+# and the overwrite refusal treats any partial set as existing.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -47,7 +56,10 @@ MIC_USAGE=$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' Inf
     || die "NSMicrophoneUsageDescription missing from Info.plist — microphone apps must declare a purpose string"
 
 ARTIFACT="PurrType-${VERSION}-${BUILD}"
-if [[ "$DRY_RUN" == 1 ]]; then
+if [[ -n "${PURRTYPE_RELEASE_OUTPUT_DIR:-}" ]]; then
+    # Isolated output (release-script tests): never touches dist/.
+    DEST_DIR="$PURRTYPE_RELEASE_OUTPUT_DIR"
+elif [[ "$DRY_RUN" == 1 ]]; then
     DEST_DIR="$PWD/dist/dry-run"
 else
     DEST_DIR="$PWD/dist"
@@ -64,9 +76,29 @@ fi
 IDENTITY="${PURRTYPE_RELEASE_IDENTITY:-}"
 if [[ "$DRY_RUN" == 1 ]]; then
     IDENTITY="-"
-    echo "DRY RUN: ad-hoc signing, no notarization — artifacts go to dist/dry-run/ and are NOT a production release."
+    echo "DRY RUN: ad-hoc signing, no notarization — artifacts go to $DEST_DIR and are NOT a production release."
 elif [[ -z "$IDENTITY" ]]; then
     die "set PURRTYPE_RELEASE_IDENTITY to your Developer ID Application certificate name (or run with DRY_RUN=1)"
+elif [[ "$IDENTITY" == "-" ]]; then
+    die "production releases cannot be ad-hoc signed — set PURRTYPE_RELEASE_IDENTITY to your Developer ID Application certificate"
+fi
+
+# Entitlements are validated BEFORE any build work: a configured file that
+# is missing fails immediately instead of silently signing without
+# entitlements. Production releases must carry the audio-input entitlement
+# (hardened-runtime microphone capture, per Apple's documentation).
+ENTITLEMENTS="${PURRTYPE_ENTITLEMENTS:-$PWD/scripts/release-entitlements.plist}"
+if [[ "$ENTITLEMENTS" == "none" ]]; then
+    [[ "$DRY_RUN" == 1 ]] \
+        || die "production releases require entitlements (com.apple.security.device.audio-input); PURRTYPE_ENTITLEMENTS=none is only valid with DRY_RUN=1"
+    ENTITLEMENTS=""
+else
+    [[ -f "$ENTITLEMENTS" ]] || die "entitlement file not found: $ENTITLEMENTS"
+    if [[ "$DRY_RUN" != 1 ]]; then
+        /usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$ENTITLEMENTS" 2>/dev/null \
+            | grep -q 'true' \
+            || die "production entitlements must include com.apple.security.device.audio-input = true ($ENTITLEMENTS)"
+    fi
 fi
 
 # Unique staging directory; removed on exit, failure or interruption.
@@ -106,13 +138,29 @@ for f in "$products"/*.bundle "$products"/*.metallib; do
 done
 
 step "4/7 Sign with hardened runtime (staging)"
-ENTITLEMENTS="${PURRTYPE_ENTITLEMENTS:-$PWD/scripts/release-entitlements.plist}"
-[[ "$ENTITLEMENTS" == "none" ]] && ENTITLEMENTS=""
 sign_args=(--force --deep --options runtime --timestamp --sign "$IDENTITY")
-[[ -n "$ENTITLEMENTS" && -f "$ENTITLEMENTS" ]] && sign_args+=(--entitlements "$ENTITLEMENTS")
+[[ -n "$ENTITLEMENTS" ]] && sign_args+=(--entitlements "$ENTITLEMENTS")
 codesign "${sign_args[@]}" "$STAGED_APP" || die "codesign failed; staging cleaned up, nothing published"
 codesign --verify --deep --strict "$STAGED_APP" || die "signature verification failed; nothing published"
-codesign -dv "$STAGED_APP" 2>&1 | grep -E 'Authority|TeamIdentifier|flags' || true
+
+# Inspect what was actually signed, not what we intended to sign.
+signature_dump=$(codesign -dvv "$STAGED_APP" 2>&1)
+echo "$signature_dump" | grep -E 'Authority|TeamIdentifier|flags' || true
+grep -q 'flags=.*runtime' <<< "$signature_dump" \
+    || die "hardened runtime flag missing after signing; nothing published"
+if [[ -n "$ENTITLEMENTS" ]]; then
+    signed_entitlements=$(codesign -d --entitlements :- "$STAGED_APP" 2>/dev/null)
+    grep -q 'com.apple.security.device.audio-input' <<< "$signed_entitlements" \
+        || die "signed app is missing com.apple.security.device.audio-input; nothing published"
+    grep -q 'disable-library-validation' <<< "$signed_entitlements" \
+        && die "library validation must stay enabled unless a demonstrated dependency requires the exception; nothing published"
+fi
+if [[ "$DRY_RUN" != 1 ]]; then
+    # Production identity must be a real Developer ID certificate, not
+    # ad-hoc or a local-only identity.
+    grep -q '^Authority=Developer ID Application:' <<< "$signature_dump" \
+        || die "production signing identity is not a Developer ID Application certificate; nothing published"
+fi
 
 step "5/7 Notarize"
 if [[ "$DRY_RUN" == 1 ]]; then
@@ -129,8 +177,14 @@ else
     else
         die "no notarization credentials — set APPLE_NOTARY_KEYCHAIN_PROFILE (recommended) or the API-key / Apple-ID variable triples; see docs/RELEASING.md"
     fi
-    # --wait exits non-zero unless the submission is Accepted.
-    "${submit[@]}" || die "notarization not accepted — inspect with: xcrun notarytool log <submission-id> <same credentials>; nothing published"
+    # --wait exits non-zero unless the submission is Accepted; verify the
+    # status explicitly as well so a misleading exit can never publish.
+    if ! submit_output=$("${submit[@]}" 2>&1); then
+        die "notarization not accepted — inspect with: xcrun notarytool log <submission-id> <same credentials>; nothing published"
+    fi
+    grep -q 'status: Accepted' <<< "$submit_output" \
+        || die "notarization status is not Accepted: $submit_output"
+    echo "$submit_output" | grep -E 'status:|id:' | head -4
 fi
 
 step "6/7 Staple and verify"
@@ -162,6 +216,12 @@ mkdir -p "$FINAL_APP_DIR"
 mv "$STAGED_APP" "$FINAL_APP_DIR/PurrType.app"
 mv "$STAGED_ZIP" "$FINAL_ZIP"
 mv "$STAGING/$ARTIFACT.zip.sha256" "$FINAL_SUM"
+# The .sha256 is written last and acts as the commit marker: verify the
+# published set is complete and the archive matches its checksum.
+[[ -d "$FINAL_APP_DIR/PurrType.app" && -f "$FINAL_ZIP" && -f "$FINAL_SUM" ]] \
+    || die "publication incomplete — remove the partial $ARTIFACT set before retrying"
+( cd "$DEST_DIR" && shasum -a 256 -c "$ARTIFACT.zip.sha256" >/dev/null ) \
+    || die "published archive does not match its checksum"
 if [[ "$DRY_RUN" == 1 ]]; then
     printf 'DRY RUN artifact — ad-hoc signed, NOT notarized, NOT a production release.\n' \
         > "$DEST_DIR/NOT-NOTARIZED.txt"

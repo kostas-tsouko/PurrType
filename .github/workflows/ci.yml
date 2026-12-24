@@ -41,7 +41,11 @@ jobs:
           swift --version
 
       - name: Resolve dependencies (locked by Package.resolved)
-        run: swift package resolve
+        run: |
+          swift package resolve
+          # Enforcement: resolution must not change the lockfile — if
+          # Package.swift and Package.resolved disagree, the build fails.
+          git diff --exit-code Package.resolved
 
       - name: Run deterministic test suite
         run: bash test.sh
@@ -59,12 +63,19 @@ jobs:
             build
 
       # Release pipeline verification without credentials: the dry run
-      # exercises build, assembly, ad-hoc signing, zip + checksums into
-      # dist/dry-run/ (never a production release); the script checks
-      # verify artifact safety — overwrite refusal, dry-run separation,
-      # failed-signing cleanup. No secrets are used or logged.
-      - name: Release pipeline dry run (no credentials)
-        run: DRY_RUN=1 PURRTYPE_SKIP_TESTS=1 bash release.sh
+      # exercises build, assembly, ad-hoc signing, entitlement inspection,
+      # zip + checksums — fully isolated in $RUNNER_TEMP (never dist/,
+      # never a production release); the script checks verify artifact
+      # safety — overwrite refusal, dry-run separation, failed-signing
+      # cleanup, byte-for-byte dist preservation. No secrets are used or
+      # logged.
+      - name: Release pipeline dry run (no credentials, isolated output)
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-out" "$RUNNER_TEMP/release-tmp"
+          DRY_RUN=1 PURRTYPE_SKIP_TESTS=1 \
+            PURRTYPE_RELEASE_OUTPUT_DIR="$RUNNER_TEMP/release-out" \
+            TMPDIR="$RUNNER_TEMP/release-tmp" \
+            bash release.sh
 
-      - name: Release script artifact checks
+      - name: Release script artifact checks (isolated)
         run: bash scripts/test-release.sh
