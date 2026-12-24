@@ -89,6 +89,50 @@ private struct StatusPill: View {
     }
 }
 
+// Whole-header-clickable collapsible section. DisclosureGroup's hit area
+// on macOS is only the chevron, which is fiddly to hit; this makes the
+// entire title row toggle the section. Internal so WordEditor can reuse it.
+struct CollapsibleSection<Content: View>: View {
+    let title: String
+    let icon: String?
+    @Binding var isExpanded: Bool
+    let content: Content
+
+    init(_ title: String, isExpanded: Binding<Bool>, icon: String? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self._isExpanded = isExpanded
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    if let icon {
+                        Image(systemName: icon).foregroundStyle(.secondary)
+                    }
+                    Text(title).font(.callout.weight(.semibold))
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 6)
+            if isExpanded {
+                content
+            }
+        }
+    }
+}
+
 // First-run onboarding: three steps only — engine, permissions, done.
 // Everything else lives in Settings (More options / Advanced), and
 // permission warnings appear only while something is actually missing.
@@ -347,7 +391,7 @@ struct Setup: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 SetupCard(opacity: 0.06) { engineCard }
-                DisclosureGroup("More options", isExpanded: $showMore) {
+                CollapsibleSection("More options", isExpanded: $showMore) {
                     VStack(alignment: .leading, spacing: 14) {
                         shortcutCard
                         SetupCard(opacity: 0.06) { textModeRow }
@@ -358,10 +402,10 @@ struct Setup: View {
                     .padding(.top, 8)
                 }
                 Divider()
-                DisclosureGroup("Voice keywords", isExpanded: $showKeywords) {
+                CollapsibleSection("Voice keywords", isExpanded: $showKeywords) {
                     WordEditor(prefs: prefs).padding(.top, 8)
                 }
-                DisclosureGroup("Advanced", isExpanded: $showAdvanced) { advancedContent }
+                CollapsibleSection("Advanced", isExpanded: $showAdvanced) { advancedContent }
                 Divider()
                 bottomBar
             }

@@ -24,7 +24,7 @@ struct WordEditor: View {
         clear()
     }
     var body: some View {
-        DisclosureGroup(isExpanded:$expanded) {
+        CollapsibleSection("Voice keywords (\(prefs.words.count))", isExpanded: $expanded, icon: "waveform.badge.plus") {
             VStack(alignment:.leading,spacing:9) {
                 Text("Record a word or type what Voxtral hears. Only the text pair is saved on this Mac. Applies to Smart and Clean.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -67,8 +67,7 @@ struct WordEditor: View {
                     }.controlSize(.small).disabled(prefs.learning)
                 }
             }.padding(.top,8)
-        } label: {
-            Label("Voice keywords (\(prefs.words.count))",systemImage:"waveform.badge.plus").font(.headline)
-        }.padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
+        }
+        .padding(12).background(Color.purple.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
     }
 }
