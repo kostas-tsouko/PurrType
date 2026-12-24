@@ -2,6 +2,7 @@
 .build-xcode/
 .swiftpm/
 .DS_Store
+.vscode/
 *.wav
 *.aiff
 *.log

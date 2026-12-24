@@ -2,8 +2,7 @@
 
 Orientation for coding agents. Read this first. Deeper reference:
 `docs/ARCHITECTURE.md` (pipeline, routing, polish, delivery) ·
-`docs/ENVIRONMENT.md` (this Mac: paths, keys, signing) ·
-`docs/PERFORMANCE.md` (measured latencies) · `PRIVACY.md` (privacy posture).
+`PRIVACY.md` (privacy posture).
 Update this file when you change architecture, commands, or invariants.
 
 ## What this is

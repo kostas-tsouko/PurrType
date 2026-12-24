@@ -1,7 +1,6 @@
 # PurrType architecture reference
 
 Deeper companion to `AGENTS.md`. Read `AGENTS.md` first.
-Machine-specific notes (paths, keys, signing) live in `docs/ENVIRONMENT.md`.
 
 ## 1. Audio → transcript
 
@@ -153,8 +152,9 @@ exact-literal option.
   `CloudFailure` with the buffered 16 kHz samples; Voice replays them through
   `Speech.dictateBuffered` (same `DictationStream` pipeline). Failures before
   the first chunk carry nil and fall back via the untouched stream.
-- Measured (docs/PERFORMANCE.md): cloud post-stop 0.22–0.27 s on 4.5–26 s
-  clips vs local ~1.3 s floor; connect 0.6–1.1 s overlaps the user's speech.
+- Measured on the dev machine (M1, 8 GB): cloud post-stop 0.22–0.27 s on
+  4.5–26 s clips vs local ~1.3 s floor; connect 0.6–1.1 s overlaps the
+  user's speech.
 
 ## 7. Diagnostics & crash reporting
 
