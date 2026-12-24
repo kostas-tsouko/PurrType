@@ -568,35 +568,20 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
         let batchTail = !defaults.bool(forKey:"legacyBatches")
         let rate = input.rate
         let engine = sessionEngine
+        let request = TranscriptionRunner.Request(stream:stream,rate:rate,delay:delay,captureEnd:captureEnd,
+                                                  batchTail:batchTail,contextBias:contextBias,engine:engine)
         job = Task(priority:.userInitiated) {
             do {
-                let output: Transcription
-                if engine == .cloud {
-                    do {
-                        output = try await cloud.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail,contextBias:contextBias)
-                    } catch let failure as CloudFailure {
-                        // Automatic fallback. When the cloud engine consumed
-                        // audio, replay its buffered 16 kHz samples through the
-                        // on-device engine; otherwise the stream is untouched.
-                        Diagnostics.event("engine","cloudFailed=\(failure.reason) replaySamples=\(failure.replaySamples?.count ?? 0)")
-                        sessionNote = "Cloud unavailable · used on-device Voxtral"
-                        if !(await speech.isLoaded) {
-                            try await speech.load()
-                            await speech.prime()
-                            prefs.modelReady = true
-                            prefs.status = "Ready for dictation"
-                        }
-                        if let samples = failure.replaySamples, !samples.isEmpty {
-                            output = try await speech.dictateBuffered(samples,delay:delay)
-                        } else {
-                            output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
-                        }
+                let result = try await TranscriptionRunner.run(request,speech:speech,cloud:cloud)
+                if result.usedCloudFallback {
+                    sessionNote = "Cloud unavailable · used on-device Voxtral"
+                    if result.reloadedModel {
+                        prefs.modelReady = true
+                        prefs.status = "Ready for dictation"
                     }
-                } else {
-                    output = try await speech.dictate(stream,rate:rate,delay:delay,captureEnd:captureEnd,batchTail:batchTail)
                 }
                 guard current == id else { return }
-                await complete(output)
+                await complete(result.transcription)
             } catch {
                 guard current == id else { return }
                 let failure = error as? RecognitionFailure
@@ -723,64 +708,36 @@ final class Voice: NSObject, NSApplicationDelegate, NSMenuDelegate, MXMetricMana
             flash(interrupted ? "Check microphone" : "No speech")
             return
         }
-        let result = FinalText.prepare(raw:output.text,mode:mode,vocabulary:prefs.vocabulary)
-        var text = result.text
-        if sessionEngine == .cloud, mode != "verbatim",
-           defaults.bool(forKey:"cloudPolish"), CloudConfig.isConfigured {
-            // Local slop score (plain text scanning, no model, instant):
-            // decides whether a cloud polish call is worth its cost.
-            // Local engine mode never runs this and never changes output.
-            let band = SlopScore.band(output.text)
-            if band == .normal {
-                Diagnostics.event("polish","skipped band=normal score=\(SlopScore.score(output.text))")
-            } else {
-                let gate = band == .heavy ? CloudPolisher.heavyMinimumRetention
-                                          : CloudPolisher.minimumRetention
-                do {
-                    let polished = try await CloudPolisher.polish(text, minimumRetention: gate)
-                    // Validate the rewrite against the text the model actually
-                    // received (the validated Clean output). Acceptance requires
-                    // a deletion-only edit: ordered subsequence, band-gated
-                    // ordered retention, literals and protected facts — any
-                    // failure keeps the Clean output.
-                    let verdict = ContentCheck.judgePolish(text, polished, minimumRetention: gate)
-                    if verdict.accepted {
-                        Diagnostics.event("polish","accepted band=\(band.rawValue) retention=\(verdict.retention)")
-                        text = polished
-                    } else {
-                        Diagnostics.event("polish","rejected band=\(band.rawValue) ordered=\(verdict.ordered) retention=\(verdict.retention) literals=\(verdict.literals) facts=\(verdict.facts)")
-                    }
-                } catch {
-                    Diagnostics.event("polish","failed band=\(band.rawValue)")
-                }
-            }
-        }
+        let processed = await TranscriptProcessor.process(raw:output.text,mode:mode,vocabulary:prefs.vocabulary,
+                                                          engine:sessionEngine,
+                                                          polishEnabled:defaults.bool(forKey:"cloudPolish"))
+        let text = processed.text
         guard flow.advance(id,to:.formatted), !Task.isCancelled else { return }
-        Diagnostics.event("formatted","characters=\(text.count) outcome=\(result.outcome.rawValue) fallback=\(result.usedRaw)")
+        Diagnostics.event("formatted","characters=\(text.count) outcome=\(processed.outcome.rawValue) fallback=\(processed.usedRaw)")
         recovery = text
         let formatted = now
         Destination.dispatchedAt = nil
+        let plan = DeliveryRouter.plan(for: DeliveryRouter.State(
+            interrupted:interrupted,limited:limited,status:output.status,usedRaw:processed.usedRaw,
+            focusLost:focusLost,hasDestination:destination != nil,
+            reviewMode:defaults.bool(forKey:"review"),
+            pasteEverywhere:defaults.bool(forKey:"pasteEverywhere"),originPID:originPID,hint:hint))
         let outcome: Delivery
-        if interrupted { outcome = .bubble("Mic interrupted") }
-        else if limited { outcome = .bubble("4 min limit") }
-        else if output.status == .incomplete { outcome = .bubble("Incomplete · retry") }
-        else if output.status == .replayed { outcome = .bubble("Recovered · review") }
-        else if result.usedRaw { outcome = .bubble("Original · review") }
-        else if !focusLost, let target = destination, !defaults.bool(forKey:"review") {
-            guard flow.advance(id,to:.delivering) else { return }
+        switch plan {
+        case .bubble(let reason):
+            outcome = .bubble(reason)
+        case .verified:
+            guard flow.advance(id,to:.delivering), let target = destination else { return }
             Diagnostics.event("delivering","characters=\(text.count)")
             outcome = await target.deliver(text)
-        }
-        // Opt-in paste-everywhere: no verifiable field, but the user asked for
-        // automatic paste anywhere. Same app as when recording started, no
-        // focus loss, and every safety gate inside blindPaste.
-        else if !focusLost, destination == nil, !defaults.bool(forKey:"review"),
-                defaults.bool(forKey:"pasteEverywhere"), let origin = originPID {
+        case .blind(let origin):
+            // Opt-in paste-everywhere: no verifiable field, but the user asked
+            // for automatic paste anywhere. Same app as when recording started,
+            // no focus loss, and every safety gate inside blindPaste.
             guard flow.advance(id,to:.delivering) else { return }
             Diagnostics.event("delivering","characters=\(text.count) blind=true")
             outcome = await Destination.blindPaste(text, originPID: origin)
         }
-        else { outcome = .bubble(hint) }
         guard current == id, !Task.isCancelled else { return }
         retainResult(text)
         let route = pasteDetails(destination)

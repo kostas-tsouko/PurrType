@@ -25,9 +25,11 @@ Microphone (Capture.swift)
 
 ## 2. Transcript → final text
 
-`Voice.complete(_:)` reads `formatMode` (Clean by default) and calls
-`FinalText.prepare(raw:mode:vocabulary:)`. All previous Smart and Clean
-preferences resolve to `cleanup`; Verbatim continues to bypass cleanup.
+`TranscriptProcessor.process` (called from `Voice.complete`) reads
+`formatMode` (Clean by default) and calls
+`FinalText.prepare(raw:mode:vocabulary:)`, then applies the opt-in cloud
+polish gate (§8). All previous Smart and Clean preferences resolve to
+`cleanup`; Verbatim continues to bypass cleanup.
 
 - `LiteralText.transform` masks protected spans (URLs, emails, backtick code,
   quoted strings, identifiers and recognized commands). User-configured
@@ -79,13 +81,16 @@ exact-literal option.
 
 ## 4. Testing map
 
-- `test.sh` concatenation order: `Clean, FinalText, SlopScore, Packets,
-  DictationStream, SessionFlow, Capture, Motion, Vocabulary, PastePolicy,
-  Engine` + `test.swift` + `Tests/*.swift` (alphabetical: DiagnosticsTests,
-  EngineTests, ProseCleanup, ReliabilityTests), then a second pass of
-  `Clean, FinalText, Vocabulary` + `Tests/ProseCleanup.swift`. Top-level
-  code runs in that order; keep new test files free of name collisions
-  with earlier files.
+- `test.sh` concatenation order: `Clean, FinalText, SlopScore, CloudPolisher,
+  TranscriptProcessor, DeliveryRouter, Packets, DictationStream, SessionFlow,
+  Capture, Motion, Vocabulary, PastePolicy, Engine` + `test.swift` +
+  `Tests/*.swift` (alphabetical: DiagnosticsTests, EngineTests,
+  PolishSafetyTests, ProcessorTests, ProseCleanup, ReliabilityTests), then a
+  second pass of `Clean, FinalText, Vocabulary` + `Tests/ProseCleanup.swift`.
+  `TranscriptionRunner.swift` is deliberately excluded (it references the
+  MLX-backed actors); its fallback path is covered by
+  `docs/MANUAL-VERIFICATION.md`. Top-level code runs in that order; keep new
+  test files free of name collisions with earlier files.
 - `test.swift` — unit fixtures for cleanup and validation (precondition
   style, exact expected strings).
 - `Tests/ProseCleanup.swift` — production cleanup behavior. Review every

@@ -25,7 +25,7 @@ final class MockStream: StreamReader {
 }
 
 func testRecordings() throws {
-    for size in [8001,30*16000,60*16000,120*16000+17] {
+    for size in [8001,30*16000,60*16000,120*16000+17,240*16000] {
         let engine = MockStream()
         let stream = DictationStream { engine }
         var signal = [Float](repeating:0.1,count:size)
@@ -81,6 +81,26 @@ func testRecordings() throws {
     precondition(!ClipboardGuard.ready(full,readBack:"one",staged:1,current:1))
     precondition(!ClipboardGuard.ready(full,readBack:full,staged:1,current:2))
     precondition(ClipboardGuard.ready(full,readBack:full,staged:1,current:1))
+    // Hallucination guard: text produced from pure silence is never
+    // auto-delivered — the take is marked incomplete for review.
+    let hallucination = DictationStream { MockStream() }
+    try hallucination.append([Float](repeating:0,count:16000))
+    let guarded = try hallucination.finish(flushed:[],expectedFrames:16000)
+    precondition(guarded.status == .incomplete && guarded.requiresReview,
+                 "silence with text must be marked incomplete, never auto-delivered")
+    // Stale session tokens can never advance or restart a take.
+    var stale = SessionFlow()
+    let firstToken = UUID(), secondToken = UUID()
+    precondition(stale.begin(firstToken))
+    precondition(stale.advance(firstToken,to:.draining))
+    stale.reset()
+    precondition(!stale.advance(firstToken,to:.transcribed), "reset session rejects stale tokens")
+    precondition(stale.begin(secondToken))
+    precondition(!stale.advance(firstToken,to:.draining), "old token cannot advance a new take")
+    precondition(stale.advance(secondToken,to:.draining))
+    precondition(!stale.advance(secondToken,to:.formatted), "phase skips are rejected")
+    precondition(stale.advance(secondToken,to:.transcribed))
+    precondition(!stale.advance(secondToken,to:.transcribed), "double advance is rejected")
     print("Audio lengths, pauses, flush, early EOS, replay, failures, session order and clipboard checks passed.")
 }
 try testRecordings()

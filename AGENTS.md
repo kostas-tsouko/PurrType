@@ -38,7 +38,10 @@ cloud engine mode and is gated by local deterministic checks.
 
 | File | Role |
 | --- | --- |
-| `Voice.swift` | App lifecycle, hotkeys, recording flow, `complete(_:)` — transcript → `FinalText.prepare` → delivery |
+| `Voice.swift` | App lifecycle, hotkeys, recording flow, session/UI state; delegates processing to `TranscriptProcessor`, routing to `DeliveryRouter`, transcription to `TranscriptionRunner` |
+| `TranscriptProcessor.swift` | Post-transcription pipeline: Clean/Verbatim + opt-in cloud polish gate (`ContentCheck.judgePolish`); no AppKit, unit tested |
+| `DeliveryRouter.swift` | Pure delivery-route decision (bubble / verified / blind); unit tested |
+| `TranscriptionRunner.swift` | Per-take transcription job: engine choice + automatic cloud→local fallback with sample replay |
 | `Speech.swift`, `Capture.swift`, `Packets.swift` | Voxtral streaming session, mic capture, 16 kHz resampling, audio packetizer |
 | `Engine.swift` | Engine modes (local/auto/cloud), consent state, pure `EngineRouter.decide` table, `CloudConfig`, `CloudFailure` |
 | `MemoryPressure.swift` | macOS memory-pressure monitor driving Auto mode |
@@ -58,7 +61,9 @@ cloud engine mode and is gated by local deterministic checks.
 Tests: `test.swift` (unit fixtures), `Tests/ProseCleanup.swift` (production
 cleanup), `Tests/ReliabilityTests.swift` (stream/flow mocks),
 `Tests/EngineTests.swift` (router table), `Tests/DiagnosticsTests.swift`,
-`Tests/PolishSafetyTests.swift` (adversarial polish rewrites).
+`Tests/PolishSafetyTests.swift` (adversarial polish rewrites),
+`Tests/ProcessorTests.swift` (processor + delivery router). Hardware-dependent
+scenarios: `docs/MANUAL-VERIFICATION.md`.
 
 ## Invariants — do not break
 
