@@ -18,8 +18,8 @@ enum TranscriptProcessor {
     static func process(raw: String, mode requestedMode: String, vocabulary: Vocabulary,
                         engine: EngineChoice, polishEnabled: Bool,
                         cloudConfigured: Bool = CloudConfig.isConfigured,
-                        polish: @escaping (String, Double) async throws -> String = { text, gate in
-                            try await CloudPolisher.polish(text, minimumRetention: gate)
+                        polish: @escaping (String) async throws -> String = { text in
+                            try await CloudPolisher.polish(text)
                         }) async -> Result {
         let mode = DictationFormat.activeMode(requestedMode)
         let prepared = FinalText.prepare(raw: raw, mode: mode, vocabulary: vocabulary)
@@ -33,22 +33,21 @@ enum TranscriptProcessor {
             if band == .normal {
                 Diagnostics.event("polish", "skipped band=normal score=\(SlopScore.score(raw))")
             } else {
-                let gate = band == .heavy ? CloudPolisher.heavyMinimumRetention
-                                          : CloudPolisher.minimumRetention
                 do {
-                    let polished = try await polish(text, gate)
+                    let polished = try await polish(text)
                     // Validate the rewrite against the text the model actually
                     // received (the validated Clean output). Acceptance requires
-                    // a deletion-only edit: ordered subsequence, band-gated
-                    // ordered retention, literals and protected facts — any
-                    // failure keeps the Clean output.
-                    let v = ContentCheck.judgePolish(text, polished, minimumRetention: gate)
+                    // filler-deletion-only edits: recognized fillers may be
+                    // removed, every substantive word preserved in order,
+                    // terminals matched, literals and protected facts intact —
+                    // any failure keeps the Clean output.
+                    let v = ContentCheck.judgePolish(text, polished)
                     verdict = v
                     if v.accepted {
                         Diagnostics.event("polish", "accepted band=\(band.rawValue) retention=\(v.retention)")
                         text = polished
                     } else {
-                        Diagnostics.event("polish", "rejected band=\(band.rawValue) ordered=\(v.ordered) retention=\(v.retention) literals=\(v.literals) facts=\(v.facts)")
+                        Diagnostics.event("polish", "rejected band=\(band.rawValue) fillersOnly=\(v.fillersOnly) ordered=\(v.ordered) retention=\(v.retention) literals=\(v.literals) facts=\(v.facts) terminals=\(v.terminals)")
                     }
                 } catch {
                     Diagnostics.event("polish", "failed band=\(band.rawValue)")

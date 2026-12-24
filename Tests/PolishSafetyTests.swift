@@ -1,122 +1,192 @@
 // Adversarial regression tests for the cloud polish acceptance gate
-// (ContentCheck.judgePolish). Each negative case mirrors a meaning-changing
-// rewrite that the old unique-word coverage gate accepted. Rewrites that
-// cannot be proven preservation-safe must be rejected; compliant
-// deletion-only rewrites must still be accepted.
+// (ContentCheck.judgePolish). Acceptance now requires the output to equal
+// the input with only explicitly recognized filler occurrences removed —
+// retention percentages are diagnostics, not gates. Each negative case is a
+// meaning-changing rewrite that a percentage gate accepted. Positive
+// controls cover clearly identifiable filler removal.
 
 func polishSafetyChecks() {
-    let little = CloudPolisher.minimumRetention      // 0.90
-    let heavy = CloudPolisher.heavyMinimumRetention  // 0.70
-
-    // 1. Swapped recipients — the original P0 reproduction. Unique-word
-    // coverage returned 100% and protectedFactsIntact true; the ordered
-    // subsequence check now rejects it.
+    // P0 reproduction 1: dropped restrictive "only" (retention was 0.9167,
+    // accepted by the old percentage gate).
     do {
-        let input = "do not send to alice send to bob"
-        let rewrite = "send to alice do not send to bob"
-        let verdict = ContentCheck.judgePolish(input, rewrite, minimumRetention: heavy)
-        precondition(!verdict.ordered, "swapped recipients must fail ordered subsequence")
-        precondition(!verdict.accepted, "swapped recipients must be rejected")
-        precondition(verdict.retention >= heavy,
-                     "retention alone would have passed — subsequence is load-bearing")
+        let verdict = ContentCheck.judgePolish(
+            "only send the report to alice after the weekly project status review meeting",
+            "send the report to alice after the weekly project status review meeting")
+        precondition(!verdict.fillersOnly, "dropping 'only' must fail filler-deletion-only")
+        precondition(!verdict.facts, "dropping 'only' must fail protected modifiers")
+        precondition(!verdict.accepted, "dropped restriction must be rejected")
     }
 
-    // 2. Moved negation — scope inversion.
+    // P0 reproduction 2: dropped conditional "unless" (retention was
+    // 0.9333, accepted by the old percentage gate).
     do {
-        let verdict = ContentCheck.judgePolish("do not delete the file", "delete the file do not",
-                                               minimumRetention: little)
+        let verdict = ContentCheck.judgePolish(
+            "do not deploy to production unless the security review has been completed by the team",
+            "do not deploy to production the security review has been completed by the team")
+        precondition(!verdict.fillersOnly, "dropping 'unless' must fail filler-deletion-only")
+        precondition(!verdict.facts, "dropping 'unless' must fail protected modifiers")
+        precondition(!verdict.accepted, "dropped condition must be rejected")
+    }
+
+    // Removed conditions and restrictions (protected modifiers).
+    for (input, rewrite) in [
+        ("send the file only after the review", "send the file after the review"),
+        ("wait until the build finishes", "wait the build finishes"),
+        ("deploy every friday except holidays", "deploy every friday holidays"),
+        ("if the tests pass merge the branch", "the tests pass merge the branch"),
+        ("you must not skip the validation", "you not skip the validation"),
+        ("never delete the backup", "delete the backup")
+    ] {
+        let verdict = ContentCheck.judgePolish(input, rewrite)
+        precondition(!verdict.accepted, "removed condition/restriction must be rejected: \(input)")
+    }
+
+    // Changed recipients.
+    do {
+        let verdict = ContentCheck.judgePolish("send the report to alice", "send the report to bob")
+        precondition(!verdict.accepted, "changed recipient must be rejected")
+    }
+
+    // Dropped requirements (clause deletion).
+    do {
+        let verdict = ContentCheck.judgePolish("fix the button and add the validation message",
+                                               "fix the button")
+        precondition(!verdict.accepted, "dropped requirement must be rejected")
+    }
+
+    // Moved negations (scope inversion).
+    do {
+        let verdict = ContentCheck.judgePolish("do not delete the file", "delete the file do not")
         precondition(!verdict.accepted, "moved negation must be rejected")
     }
     do {
         let verdict = ContentCheck.judgePolish("alice should not send bob the file",
-                                               "alice should send bob not the file",
-                                               minimumRetention: little)
+                                               "alice should send bob not the file")
         precondition(!verdict.accepted, "negation scope swap must be rejected")
     }
 
-    // 3. Changed numbers.
+    // Altered numbers.
     do {
-        let verdict = ContentCheck.judgePolish("send 3 files to bob", "send 5 files to bob",
-                                               minimumRetention: little)
+        let verdict = ContentCheck.judgePolish("send 3 files to bob", "send 5 files to bob")
         precondition(!verdict.facts, "number change must fail protected facts")
         precondition(!verdict.accepted, "changed numbers must be rejected")
     }
 
-    // 4. Missing requirements — clause dropped entirely. Pure deletion is a
-    // valid subsequence, so the retention gate is what rejects it.
+    // Repeated clauses must not be collapsed.
     do {
-        let input = "fix the button and add the validation message"
-        let rewrite = "fix the button"
-        precondition(ContentCheck.isOrderedSubsequence(input, rewrite), "pure deletion is a subsequence")
-        let verdict = ContentCheck.judgePolish(input, rewrite, minimumRetention: heavy)
-        precondition(!verdict.accepted, "dropped requirement must fail retention even at the heavy gate")
+        let verdict = ContentCheck.judgePolish("the app keeps crashing the app keeps crashing",
+                                               "the app keeps crashing")
+        precondition(!verdict.accepted, "collapsing repeated clauses must be rejected")
     }
 
-    // 5. Reordered steps.
+    // Self-corrections must be preserved.
     do {
-        let verdict = ContentCheck.judgePolish("first open the file then save it",
-                                               "first save it then open the file",
-                                               minimumRetention: little)
-        precondition(!verdict.ordered, "reordered steps must fail ordered subsequence")
-        precondition(!verdict.accepted, "reordered steps must be rejected")
-    }
-
-    // 6. Invented information.
-    do {
-        let verdict = ContentCheck.judgePolish("fix the button", "fix the button and update the tests",
-                                               minimumRetention: little)
-        precondition(!verdict.ordered, "invented words must fail ordered subsequence")
-        precondition(!verdict.accepted, "invented information must be rejected")
-    }
-
-    // 7. Self-correction removed — conservative rejection (Clean keeps it).
-    do {
-        let verdict = ContentCheck.judgePolish("send to alice no wait send to bob", "send to bob",
-                                               minimumRetention: heavy)
+        let verdict = ContentCheck.judgePolish("send to alice no wait send to bob", "send to bob")
         precondition(!verdict.accepted, "dropping a self-correction must be rejected")
     }
 
-    // 8. Dropped literal (URL) — literal gate.
+    // Reordered steps.
+    do {
+        let verdict = ContentCheck.judgePolish("first open the file then save it",
+                                               "first save it then open the file")
+        precondition(!verdict.accepted, "reordered steps must be rejected")
+    }
+
+    // Invented information.
+    do {
+        let verdict = ContentCheck.judgePolish("fix the button", "fix the button and update the tests")
+        precondition(!verdict.accepted, "invented information must be rejected")
+    }
+
+    // Literal changes (URL dropped / altered).
     do {
         let verdict = ContentCheck.judgePolish("check https://example.com/docs and fix the button",
-                                               "check and fix the button",
-                                               minimumRetention: heavy)
+                                               "check and fix the button")
         precondition(!verdict.literals, "dropped URL must fail literal preservation")
         precondition(!verdict.accepted, "dropped literal must be rejected")
     }
-
-    // 9. Dropped negation — protected facts gate.
     do {
-        let verdict = ContentCheck.judgePolish("don't change the backend", "change the backend",
-                                               minimumRetention: little)
-        precondition(!verdict.facts, "dropped negation must fail protected facts")
-        precondition(!verdict.accepted, "dropped negation must be rejected")
+        let verdict = ContentCheck.judgePolish("check https://example.com/docs and fix the button",
+                                               "check https://example.com/other and fix the button")
+        precondition(!verdict.literals, "altered URL must fail literal preservation")
+        precondition(!verdict.accepted, "altered literal must be rejected")
     }
 
-    // Positive controls — compliant deletion-only rewrites still pass.
+    // Punctuation changes that alter meaning: statement → question.
     do {
-        // Filler removal at the little band.
-        let verdict = ContentCheck.judgePolish("um i need you to fix the login page uh the button does not work",
-                                               "i need you to fix the login page the button does not work",
-                                               minimumRetention: little)
-        precondition(verdict.accepted, "filler-only removal must be accepted")
+        let verdict = ContentCheck.judgePolish("fix the button", "fix the button?")
+        precondition(!verdict.terminals, "added question mark must fail terminal match")
+        precondition(!verdict.accepted, "punctuation meaning change must be rejected")
     }
     do {
-        // Marker removal at the heavy band (retention ~0.93).
-        let verdict = ContentCheck.judgePolish("um okay so the app keeps crashing and honestly it keeps crashing every time i open the settings page",
-                                               "the app keeps crashing and it keeps crashing every time i open the settings page",
-                                               minimumRetention: heavy)
-        precondition(verdict.accepted, "marker removal must be accepted at the heavy gate")
+        let verdict = ContentCheck.judgePolish("fix the button.", "fix the button")
+        precondition(!verdict.terminals, "dropped terminal must fail terminal match")
+        precondition(!verdict.accepted, "dropped terminal must be rejected")
+    }
+
+    // Ambiguous markers handled conservatively: mid-clause deletion of
+    // "so"/"okay"/"well" is rejected; only punctuation-parenthetical
+    // occurrences are deletable.
+    do {
+        let verdict = ContentCheck.judgePolish("okay so the app keeps crashing", "the app keeps crashing")
+        precondition(!verdict.accepted, "mid-clause 'okay so' deletion must be rejected")
     }
     do {
-        // Unchanged text always passes (also exercises literal + name checks).
+        let verdict = ContentCheck.judgePolish("the app so keeps crashing", "the app keeps crashing")
+        precondition(!verdict.accepted, "mid-clause 'so' deletion must be rejected")
+    }
+    do {
+        let verdict = ContentCheck.judgePolish("i well know the answer", "i know the answer")
+        precondition(!verdict.accepted, "mid-clause 'well' deletion must be rejected")
+    }
+    do {
+        let verdict = ContentCheck.judgePolish("hey you know can you send the file", "hey can you send the file")
+        precondition(!verdict.accepted, "mid-clause 'you know' deletion must be rejected")
+    }
+    do {
+        let verdict = ContentCheck.judgePolish("i like humming", "i humming")
+        precondition(!verdict.accepted, "substantive 'like' deletion must be rejected")
+    }
+
+    // Positive controls — clearly identifiable filler removal is accepted.
+    do {
+        // Hesitation vocalizations anywhere.
+        let verdict = ContentCheck.judgePolish(
+            "um i need you to fix the login page uh the button does not work",
+            "i need you to fix the login page the button does not work")
+        precondition(verdict.accepted, "hesitation removal must be accepted")
+    }
+    do {
+        // Elongated hesitation.
+        let verdict = ContentCheck.judgePolish("umm the button, uhh, is broken", "the button is broken")
+        precondition(verdict.accepted, "elongated hesitation removal must be accepted")
+    }
+    do {
+        // Punctuation-parenthetical discourse marker.
+        let verdict = ContentCheck.judgePolish("the app, honestly, keeps crashing every time i open settings.",
+                                               "the app keeps crashing every time i open settings.")
+        precondition(verdict.accepted, "parenthetical marker removal must be accepted")
+    }
+    do {
+        // Sentence-initial marker followed by a comma.
+        let verdict = ContentCheck.judgePolish("Okay, the app keeps crashing.", "the app keeps crashing.")
+        precondition(verdict.accepted, "sentence-initial 'Okay,' removal must be accepted")
+    }
+    do {
+        // Parenthetical two-word marker.
+        let verdict = ContentCheck.judgePolish("hey, you know, can you send the file",
+                                               "hey can you send the file")
+        precondition(verdict.accepted, "parenthetical 'you know' removal must be accepted")
+    }
+    do {
+        // Unchanged text always passes (exercises literal + name checks).
         let text = "Please review the React query hook in Jira."
-        let verdict = ContentCheck.judgePolish(text, text, minimumRetention: little)
+        let verdict = ContentCheck.judgePolish(text, text)
         precondition(verdict.accepted, "unchanged text must be accepted")
     }
     do {
         // Empty rewrite is never accepted.
-        let verdict = ContentCheck.judgePolish("fix the button", "", minimumRetention: heavy)
+        let verdict = ContentCheck.judgePolish("fix the button", "")
         precondition(!verdict.accepted, "empty rewrite must be rejected")
     }
     print("Polish safety adversarial checks passed.")

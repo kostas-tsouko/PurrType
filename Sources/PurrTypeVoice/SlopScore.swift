@@ -4,9 +4,10 @@ import Foundation
 // impact. Used ONLY in cloud engine mode to decide whether a polish call
 // is worth its cost; local engine mode never runs it and its output never
 // changes. Bands: normal → no cloud text call (Clean output only);
-// little → polish at the 90% ordered-retention gate; heavy → polish at the
-// 70% gate. Thresholds are heuristics tuned on real dictation passages;
-// Diagnostics logs band+score so they can be retuned from real usage.
+// little/heavy → polish call made (acceptance is decided separately by
+// ContentCheck's filler-deletion-only rule, not by this score). Thresholds
+// are heuristics tuned on real dictation passages; Diagnostics logs
+// band+score so they can be retuned from real usage.
 enum SlopScore {
     enum Band: String { case normal, little, heavy }
 

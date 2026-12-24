@@ -17,10 +17,10 @@ func processorChecks() async {
 
     // Local engine never polishes, even when the toggle is on.
     var called = false
-    _ = await TranscriptProcessor.process(raw: "um okay so the app keeps crashing and honestly it keeps crashing every time i open the settings page",
+    _ = await TranscriptProcessor.process(raw: "um the app, honestly, keeps crashing every time i open the settings page",
                                           mode: "cleanup", vocabulary: vocab, engine: .local,
                                           polishEnabled: true, cloudConfigured: true,
-                                          polish: { _, _ in called = true; return "x" })
+                                          polish: { _ in called = true; return "x" })
     precondition(!called, "local engine must never call polish")
 
     // Normal band skips the polish call entirely (no cloud text cost).
@@ -28,25 +28,26 @@ func processorChecks() async {
     _ = await TranscriptProcessor.process(raw: "I need to fix the login page. The button does not work. Make sure you don't change the backend.",
                                           mode: "cleanup", vocabulary: vocab, engine: .cloud,
                                           polishEnabled: true, cloudConfigured: true,
-                                          polish: { _, _ in called = true; return "x" })
+                                          polish: { _ in called = true; return "x" })
     precondition(!called, "normal band must skip the polish call")
 
-    let sloppy = "um okay so the app keeps crashing and honestly it keeps crashing every time i open the settings page"
+    let sloppy = "um the app, honestly, keeps crashing every time i open the settings page"
 
     // Heavy band: a meaning-changing rewrite is rejected and the Clean
     // output is kept (fallback).
     let rejected = await TranscriptProcessor.process(raw: sloppy, mode: "cleanup", vocabulary: vocab,
                                                      engine: .cloud, polishEnabled: true, cloudConfigured: true,
-                                                     polish: { _, _ in "the settings page keeps crashing and the app" })
+                                                     polish: { _ in "the settings page keeps crashing and the app" })
     precondition(rejected.polishVerdict != nil, "polish must run on a heavy-band take")
     precondition(!(rejected.polishVerdict?.accepted ?? true), "reordered rewrite must be rejected")
     precondition(!rejected.text.contains("the settings page keeps"),
                  "rejected rewrite must not replace the Clean output")
 
-    // A compliant deletion-only rewrite is accepted and replaces Clean.
+    // A compliant rewrite (parenthetical marker removal only) is accepted
+    // and replaces the Clean output.
     let accepted = await TranscriptProcessor.process(raw: sloppy, mode: "cleanup", vocabulary: vocab,
                                                      engine: .cloud, polishEnabled: true, cloudConfigured: true,
-                                                     polish: { text, _ in text.replacingOccurrences(of: "honestly ", with: "") })
+                                                     polish: { text in text.replacingOccurrences(of: ", honestly,", with: "") })
     precondition(accepted.polishVerdict?.accepted == true, "compliant rewrite must be accepted")
     precondition(!accepted.text.contains("honestly"), "accepted rewrite must replace the Clean output")
 
@@ -54,7 +55,7 @@ func processorChecks() async {
     enum PolishError: Error { case boom }
     let failed = await TranscriptProcessor.process(raw: sloppy, mode: "cleanup", vocabulary: vocab,
                                                    engine: .cloud, polishEnabled: true, cloudConfigured: true,
-                                                   polish: { _, _ in throw PolishError.boom })
+                                                   polish: { _ in throw PolishError.boom })
     precondition(failed.polishVerdict == nil, "failed polish leaves no verdict")
     precondition(!failed.text.isEmpty, "polish failure must still deliver the Clean output")
 
@@ -62,7 +63,7 @@ func processorChecks() async {
     called = false
     _ = await TranscriptProcessor.process(raw: sloppy, mode: "verbatim", vocabulary: vocab,
                                           engine: .cloud, polishEnabled: true, cloudConfigured: true,
-                                          polish: { _, _ in called = true; return "x" })
+                                          polish: { _ in called = true; return "x" })
     precondition(!called, "verbatim mode must never polish")
     print("Transcript processor checks passed.")
 }

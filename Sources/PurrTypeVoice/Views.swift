@@ -275,7 +275,7 @@ struct Setup: View {
     private var polishRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("AI polish (cloud)", isOn: $cloudPolish).font(.callout)
-            Text("A Mistral text model rewrites your transcript shorter (fillers and discourse markers only). Kept only if local checks pass — same word order, 70–90% of content words retained, numbers/names/negations/code intact — otherwise you get the normal Clean output. The checks catch most meaning changes but can't guarantee all of them. Sends text to Mistral.")
+            Text("A Mistral text model rewrites your transcript shorter. Kept only if local checks confirm it removed nothing but filler occurrences — hesitations anywhere, discourse markers only when set off by punctuation — with every other word in its original order and sentence punctuation unchanged. Anything else falls back to the normal Clean output. The checks are conservative but can't guarantee meaning preservation in every case. Sends text to Mistral.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

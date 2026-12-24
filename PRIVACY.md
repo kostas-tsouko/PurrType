@@ -35,13 +35,19 @@ December 2026.
 - If you enable **AI polish** (cloud mode only, off by default), the cleaned
   transcript is additionally sent to a Mistral text model
   (`mistral-small-latest`) to be rewritten shorter. The rewrite replaces the
-  Clean output only if local checks pass: it must be a deletion-only edit
-  (every word in the same order), retain at least 90% of content words (70%
-  for heavy-slop dictations), and preserve all code/URLs, numbers, negations
-  and names. Any check failure — or any polish error or timeout — keeps the
-  normal Clean output. These checks are heuristic: they catch reordering,
-  invented words and dropped facts, but cannot guarantee meaning preservation
-  in every case. Review important dictations before sending.
+  Clean output only if local checks confirm it deleted nothing but recognized
+  filler occurrences: hesitation sounds ("um", "uh", "ähm"…) may be removed
+  anywhere they appear standalone; discourse markers ("okay", "so", "well",
+  "honestly", "like", "you know", "I mean"…) only when set off by punctuation.
+  Every other word must survive in its original order, sentence-ending
+  punctuation must match exactly, and protected words ("only", "unless",
+  "until", "except", "before", "after", "if", "when", "must", "should",
+  "may", "never"…), numbers, negations, names, code, URLs and quoted text
+  must all be intact. Any check failure — or any polish error or timeout —
+  keeps the normal Clean output. These checks are strictly conservative:
+  they reject any rewrite whose safety cannot be established, but they
+  cannot guarantee meaning preservation in every case. Review important
+  dictations before sending.
 - Local mode remains fully offline and private; cloud is always your choice.
 
 ## Voice keywords

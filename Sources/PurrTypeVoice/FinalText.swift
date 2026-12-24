@@ -142,23 +142,33 @@ enum ContentCheck {
     private static let presentationCues: Set<String> =
         Set((globalDrops + structuredDrops + Array(startDrops)).flatMap { tokens($0) })
 
-    // MARK: Cloud polish rewrite validation (conservative, order-aware)
+    // MARK: Cloud polish rewrite validation (conservative, semantic)
     //
-    // Unique-word coverage cannot see reordering or scope: "do not send to
-    // alice send to bob" rewritten as "send to alice do not send to bob" kept
-    // 100% of unique words and every negation while inverting both instructions.
-    // Polish rewrites are therefore accepted only as deletion-only edits:
-    //   1. Ordered subsequence — every token of the rewrite must appear in the
-    //      input in the same relative order (all tokens, duplicates kept).
-    //      Reordering, rewording and invented words all fail here.
-    //   2. Ordered retention — LCS-based fraction of input content tokens
-    //      (presentation cues excluded, duplicates counted) that survive.
-    //      Collapsing repeated clauses costs retention, unlike unique-word
-    //      coverage. Gated per slop band by CloudPolisher.
-    //   3. Literals and protected facts — unchanged all-or-nothing checks.
-    // When preservation cannot be established reliably, the rewrite is rejected
+    // Retention percentages cannot see meaning: dropping "only" from
+    // "only send the report to alice…" keeps 91% of words while removing
+    // the restriction, and dropping "unless" inverts a condition. Polish
+    // rewrites are therefore accepted only when the output equals the
+    // input with zero or more explicitly recognized filler occurrences
+    // removed — nothing else:
+    //   1. Filler-deletion-only walk — every input token either matches
+    //      the next output token in order or is a recognized filler
+    //      occurrence. Hesitation vocalizations (um, uh, ähm, erm, ah,
+    //      hm…) are deletable anywhere they appear as standalone words;
+    //      discourse markers (okay, so, well, honestly, like, you know,
+    //      i mean…) only when wrapped by sentence punctuation on both
+    //      sides. Every substantive word — only, unless, if, must,
+    //      names, numbers, repetitions, self-corrections — must survive
+    //      in order, duplicates counted.
+    //   2. Sentence-terminal punctuation (. ! ? …) must match exactly.
+    //   3. Literals (code, URLs, identifiers, quotes) exact-match.
+    //   4. Protected facts — numbers, negations, names and restrictive
+    //      modifiers, all-or-nothing, multiset.
+    // When preservation cannot be established, the rewrite is rejected
     // and the deterministic Clean output is kept.
 
+    // Ordered subsequence: every output token appears in the input in the
+    // same relative order (all tokens, duplicates kept). Reported in the
+    // verdict for diagnostics; fillerDeletionOnly is the stricter gate.
     static func isOrderedSubsequence(_ input: String, _ output: String) -> Bool {
         let source = tokens(input)
         let produced = tokens(output)
@@ -172,6 +182,10 @@ enum ContentCheck {
         return true
     }
 
+    // LCS-based fraction of input content tokens (presentation cues
+    // excluded, duplicates counted) that survive in order. Reported in the
+    // verdict for diagnostics; not an acceptance gate — percentages cannot
+    // see meaning (dropping "only" keeps 91%).
     static func orderedRetention(_ input: String, _ output: String) -> Double {
         let source = tokens(input).filter { !presentationCues.contains($0) }
         let produced = tokens(output).filter { !presentationCues.contains($0) }
@@ -189,33 +203,117 @@ enum ContentCheck {
         return Double(previous[produced.count]) / Double(source.count)
     }
 
+    private static let hesitationPattern = try! NSRegularExpression(pattern:
+        #"(?i)(?<!\S)(?:u+m+|uh+|ähm+|äh+|eh+|erm+|ah+|h+m+|mm+)(?=[,;.…\s]|$)"#)
+    private static let discoursePattern = try! NSRegularExpression(pattern:
+        #"(?i)(?:(?<=^)|(?<=[,;.!?]\s))\s*(okay|ok|so|well|honestly|basically|actually|like|you know|i mean)(?=\s*[,;.!?]|\s*$)"#)
+    private static let terminalsPattern = try! NSRegularExpression(pattern: #"[.!?…]+"#)
+
+    // Multiset of filler occurrences that may be deleted, keyed by
+    // space-joined lowercased tokens ("um", "you know"). Hesitations are
+    // deletable anywhere they appear as standalone words; discourse
+    // markers only when wrapped by sentence punctuation on both sides.
+    private static func deletableFillerBudget(_ input: String) -> [String: Int] {
+        var budget: [String: Int] = [:]
+        let ns = input as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        for match in hesitationPattern.matches(in: input, range: full) {
+            let word = ns.substring(with: match.range).lowercased()
+            budget[word, default: 0] += 1
+        }
+        for match in discoursePattern.matches(in: input, range: full) {
+            let phrase = ns.substring(with: match.range(at: 1)).lowercased()
+                .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            budget[phrase, default: 0] += 1
+        }
+        return budget
+    }
+
+    // True when output is exactly input with zero or more recognized
+    // filler occurrences deleted. Every other token — substantive words,
+    // duplicates, order — must be identical. Inventions, reordering and
+    // any substantive deletion all fail here.
+    static func fillerDeletionOnly(_ input: String, _ output: String) -> Bool {
+        let source = tokens(input)
+        let produced = tokens(output)
+        var budget = deletableFillerBudget(input)
+        func skip(_ i: Int) -> Int? {
+            if i + 1 < source.count {
+                let phrase = source[i] + " " + source[i + 1]
+                if let left = budget[phrase], left > 0 {
+                    budget[phrase] = left - 1
+                    return i + 2
+                }
+            }
+            if let left = budget[source[i]], left > 0 {
+                budget[source[i]] = left - 1
+                return i + 1
+            }
+            return nil
+        }
+        var i = 0
+        for token in produced {
+            while i < source.count && source[i] != token {
+                guard let next = skip(i) else { return false }
+                i = next
+            }
+            guard i < source.count else { return false }
+            i += 1
+        }
+        while i < source.count {
+            guard let next = skip(i) else { return false }
+            i = next
+        }
+        return true
+    }
+
+    // Sentence-terminal punctuation must appear in the same sequence — a
+    // rewritten statement must not become a question, and terminals may
+    // not be added or dropped.
+    static func sentenceTerminalsMatch(_ input: String, _ output: String) -> Bool {
+        func marks(_ text: String) -> [String] {
+            let ns = text as NSString
+            return terminalsPattern.matches(in: text, range: NSRange(location: 0, length: ns.length))
+                .map { ns.substring(with: $0.range) }
+        }
+        return marks(input) == marks(output)
+    }
+
     struct PolishVerdict {
         let accepted: Bool
+        let fillersOnly: Bool
         let ordered: Bool
         let retention: Double
         let literals: Bool
         let facts: Bool
+        let terminals: Bool
     }
 
-    // The single acceptance path for cloud polish rewrites. Every check must
-    // pass; any failure keeps the deterministic Clean output. The input is the
-    // text the polish model actually received (the validated Clean output), so
-    // each pipeline hop — raw → Clean → polish — is validated separately.
-    static func judgePolish(_ input: String, _ output: String, minimumRetention: Double) -> PolishVerdict {
+    // The single acceptance path for cloud polish rewrites. Every check
+    // must pass; any failure keeps the deterministic Clean output. The
+    // input is the text the polish model actually received (the validated
+    // Clean output), so each pipeline hop — raw → Clean → polish — is
+    // validated separately. ordered/retention are reported for
+    // diagnostics only; acceptance is decided by fillersOnly, literals,
+    // facts and terminals.
+    static func judgePolish(_ input: String, _ output: String) -> PolishVerdict {
+        let fillersOnly = fillerDeletionOnly(input, output)
         let ordered = isOrderedSubsequence(input, output)
         let retention = orderedRetention(input, output)
         let literals = LiteralText.preservesLiterals(input, output)
         let facts = protectedFactsIntact(input, output)
-        return PolishVerdict(accepted: ordered && retention >= minimumRetention && literals && facts,
-                             ordered: ordered, retention: retention,
-                             literals: literals, facts: facts)
+        let terminals = sentenceTerminalsMatch(input, output)
+        return PolishVerdict(accepted: fillersOnly && literals && facts && terminals,
+                             fillersOnly: fillersOnly, ordered: ordered, retention: retention,
+                             literals: literals, facts: facts, terminals: terminals)
     }
 
     // Hard all-or-nothing protection for polish rewrites: every number,
-    // negation and mid-sentence capitalized name in the dictation must
-    // survive in the rewrite. Unlike the retention percentage these never
-    // compromise — one lost "200", "don't" or "React" rejects the rewrite
-    // and the Clean output is kept instead.
+    // negation, restrictive modifier and mid-sentence capitalized name in
+    // the dictation must survive the rewrite. Unlike the retention
+    // percentage these never compromise — one lost "200", "don't",
+    // "unless" or "React" rejects the rewrite and the Clean output is
+    // kept instead.
     private static let numberWords: [String: String] = [
         "zero":"0","one":"1","two":"2","three":"3","four":"4","five":"5",
         "six":"6","seven":"7","eight":"8","nine":"9","ten":"10",
@@ -232,6 +330,14 @@ enum ContentCheck {
         "shouldnt","mustn't","mustn’t","mustnt","isn't","isn’t","isnt","aren't","aren’t","arent"
     ]
     private static let digitsRegex = try! NSRegularExpression(pattern: #"\d+(?:[.,]\d+)*%?"#)
+
+    // Restrictive and conditional modifiers — dropping one changes meaning
+    // without touching negations ("only send…" vs "send…", "…unless…" vs
+    // "…"). Multiset survival required, like negations.
+    private static let protectedModifiers: Set<String> = [
+        "only","unless","until","except","before","after","if","when",
+        "must","should","may","never","shall","ought","merely","solely"
+    ]
 
     private static func numberTokens(_ text: String) -> [String] {
         let ns = text as NSString
@@ -256,6 +362,14 @@ enum ContentCheck {
         for token in tokens(input) where negationWords.contains(token) {
             guard let count = remainingNegations[token], count > 0 else { return false }
             remainingNegations[token] = count - 1
+        }
+        // Restrictive/conditional modifiers must all survive — dropping
+        // "only" or "unless" changes meaning without touching negations.
+        var remainingModifiers = Dictionary(tokens(output).filter { protectedModifiers.contains($0) }
+            .map { ($0, 1) }, uniquingKeysWith: +)
+        for token in tokens(input) where protectedModifiers.contains(token) {
+            guard let count = remainingModifiers[token], count > 0 else { return false }
+            remainingModifiers[token] = count - 1
         }
         // Mid-sentence capitalized words (names like React, Alex) must survive.
         let inputWords = input.split(separator: " ")

@@ -200,13 +200,13 @@ precondition(retRepeat < 0.9, "collapsing an exact repetition now counts as loss
 let retUnique = ContentCheck.orderedRetention("the build is slow and the cache is stale", "the build is slow")
 precondition(retUnique < 0.9, "dropping a unique content clause must fail the gate")
 // Retention alone is not sufficient: the swapped-recipient rewrite keeps
-// 75% ordered retention, which is why the subsequence check is load-bearing.
+// 75% ordered retention — percentage gates accepted meaning changes, which
+// is why acceptance is now the filler-deletion-only walk, not retention.
 let retSwapped = ContentCheck.orderedRetention("do not send to alice send to bob",
                                                "send to alice do not send to bob")
-precondition(retSwapped >= 0.70, "demonstrates retention alone would pass the heavy gate")
+precondition(retSwapped >= 0.70, "demonstrates retention alone would have passed the old percentage gate")
 precondition(!ContentCheck.judgePolish("do not send to alice send to bob",
-                                       "send to alice do not send to bob",
-                                       minimumRetention: 0.70).accepted)
+                                       "send to alice do not send to bob").accepted)
 print("Ordered polish validation checks passed.")
 
 // Slop score bands, tuned on real dictation passages (Dec 2026).
