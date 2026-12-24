@@ -88,6 +88,206 @@ private struct StatusPill: View {
     }
 }
 
+// First-run onboarding: three steps only — engine, permissions, done.
+// Everything else lives in Settings (More options / Advanced), and
+// permission warnings appear only while something is actually missing.
+struct OnboardingView: View {
+    @ObservedObject var prefs: Preferences
+    @AppStorage("hasOnboarded") var hasOnboarded = false
+    @State private var step = 1
+    @State private var engine = "local"
+    @State private var keyInput = ""
+
+    private var autoPasteReady: Bool { prefs.accessibility && prefs.postEvents }
+    private var permissionsDone: Bool { prefs.microphone && autoPasteReady }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(nsImage: IslandView.logoImage(pixel: 3))
+                    .renderingMode(.template)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 40, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Welcome to PurrType").font(.title2.bold())
+                    Text("Step \(step) of 3").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Group {
+                if step == 1 { engineStep }
+                else if step == 2 { permissionsStep }
+                else { doneStep }
+            }
+            Spacer()
+            navigation
+        }
+        .padding(24)
+        .frame(width: 512)
+        .tint(.purple)
+        .onAppear { engine = prefs.engineMode == "cloud" ? "cloud" : "local" }
+    }
+
+    // MARK: Step 1 — engine
+
+    private var engineStep: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("How should PurrType transcribe?").font(.title3.bold())
+            engineOption(title: "On this Mac",
+                         subtitle: "Private, offline, free. Voxtral runs locally on your Mac.",
+                         tag: "local", icon: "lock.shield.fill")
+            engineOption(title: "Cloud 3.1",
+                         subtitle: "Mistral Voxtral in the cloud — needs an API key and internet. Audio leaves this Mac. Useful on low-memory Macs.",
+                         tag: "cloud", icon: "cloud.fill")
+            if engine == "cloud" {
+                HStack(spacing: 8) {
+                    SecureField("Mistral API key", text: $keyInput)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { saveKey() }
+                    Button(prefs.keySaved ? "Replace" : "Save") { saveKey() }
+                        .disabled(keyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text(prefs.keySaved
+                     ? "Key saved in your Keychain — cloud mode is ready."
+                     : "Create a free key at console.mistral.ai, or add it later in Settings.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("You can change this anytime in Settings.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func engineOption(title: String, subtitle: String, tag: String, icon: String) -> some View {
+        Button {
+            engine = tag
+            prefs.engineMode = tag
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(engine == tag ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.callout.weight(.semibold))
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if engine == tag {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(14)
+            .background(engine == tag ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(engine == tag ? Color.accentColor : Color.clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func saveKey() {
+        guard !keyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        prefs.saveKey?(keyInput)
+        keyInput = ""
+    }
+
+    // MARK: Step 2 — permissions
+
+    private var permissionsStep: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Two quick permissions").font(.title3.bold())
+            permissionRow(done: prefs.microphone, title: "Microphone",
+                          note: "PurrType hears you only while you dictate. macOS will ask once — choose Allow.") {
+                Button("Allow microphone") { prefs.voice?() }
+                    .buttonStyle(.borderedProminent)
+            }
+            permissionRow(done: autoPasteReady, title: "Auto-paste",
+                          note: "Types your dictation into any text field. Needs Accessibility, then keyboard events — choose Allow for both.") {
+                if !prefs.accessibility {
+                    Button("Enable auto-paste") { prefs.access?() }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Allow keyboard events") { prefs.postAccess?() }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            Button("Recheck") { prefs.checkAccess?() }.controlSize(.small)
+        }
+    }
+
+    private func permissionRow<Action: View>(done: Bool, title: String, note: String,
+                                             @ViewBuilder action: () -> Action) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(done ? Color.green : Color.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(note).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !done { action() }
+            }
+            Spacer()
+        }
+        .padding(14)
+        .background(Color.secondary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    // MARK: Step 3 — done
+
+    private var doneStep: some View {
+        VStack(spacing: 14) {
+            Image(nsImage: IslandView.logoImage(pixel: 3))
+                .renderingMode(.template)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 72, height: 64)
+            Text("You're ready").font(.title2.bold())
+            Text("Click any text field, then press \(prefs.shortcut) and speak. Press again to stop · Esc cancels.")
+                .font(.callout).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("No auto-paste yet? Dictation still lands on your clipboard — press ⌘V to paste.")
+                .font(.caption).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Navigation
+
+    private var navigation: some View {
+        VStack(spacing: 10) {
+            HStack {
+                if step > 1 {
+                    Button("Back") { step -= 1 }.controlSize(.large)
+                }
+                Spacer()
+                if step < 3 {
+                    Button("Continue") { step += 1 }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .disabled(step == 2 && !permissionsDone)
+                } else {
+                    Button("Start dictating") { finish() }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+            }
+            if step == 2 && !permissionsDone {
+                Button("Skip for now — finish setup later in Settings") { finish() }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func finish() {
+        hasOnboarded = true
+        NSApp.keyWindow?.orderOut(nil)
+    }
+}
+
 struct Setup: View {
     @ObservedObject var prefs: Preferences
     @AppStorage("toggle") var toggle = false
@@ -105,16 +305,27 @@ struct Setup: View {
     @AppStorage("review") var review = false
     @AppStorage("reduced") var reduced = false
     @State private var showKeywords = false
+    @State private var showMore = false
     @State private var showAdvanced = false
     @State private var keyInput = ""
 
     private var autoPasteReady: Bool { prefs.accessibility && prefs.postEvents }
 
     var body: some View {
+        Group {
+            if !hasOnboarded {
+                OnboardingView(prefs: prefs)
+            } else {
+                settingsScroll
+            }
+        }
+        .tint(.purple)
+    }
+
+    private var settingsScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                if !hasOnboarded { welcomeCard }
                 if prefs.loading || !prefs.modelReady {
                     Text(prefs.status).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -123,12 +334,17 @@ struct Setup: View {
                 if !prefs.microphone { microphoneCard }
                 else if !autoPasteReady { autoPasteCard }
                 else { readyLine }
-                shortcutCard
-                SetupCard(opacity: 0.06) { textModeRow }
-                SetupCard(opacity: 0.06) { soundRow }
                 SetupCard(opacity: 0.06) { engineCard }
-                if prefs.engineMode == "cloud" { SetupCard(opacity: 0.06) { polishRow } }
-                pasteEverywhereRow
+                DisclosureGroup("More options", isExpanded: $showMore) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        shortcutCard
+                        SetupCard(opacity: 0.06) { textModeRow }
+                        SetupCard(opacity: 0.06) { soundRow }
+                        if prefs.engineMode == "cloud" { SetupCard(opacity: 0.06) { polishRow } }
+                        pasteEverywhereRow
+                    }
+                    .padding(.top, 8)
+                }
                 Divider()
                 DisclosureGroup("Voice keywords", isExpanded: $showKeywords) {
                     WordEditor(prefs: prefs).padding(.top, 8)
@@ -140,7 +356,6 @@ struct Setup: View {
             .padding(20)
             .frame(width: 520)
         }
-        .tint(.purple)
     }
 
     // MARK: Header
@@ -224,41 +439,6 @@ struct Setup: View {
                 .font(.callout).foregroundStyle(.secondary)
             Spacer()
             Button("Test") { prefs.pasteTest?() }.controlSize(.small).disabled(review)
-        }
-    }
-
-    // MARK: First-run onboarding
-
-    private var welcomeCard: some View {
-        SetupCard(tint: .purple, opacity: 0.10) {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Welcome to PurrType", systemImage: "cat.fill").font(.headline)
-                Text("Three quick steps and you're dictating.")
-                    .font(.callout).foregroundStyle(.secondary)
-                onboardingStep(1, "Allow microphone access", done: prefs.microphone)
-                onboardingStep(2, "Enable auto-paste", done: autoPasteReady)
-                onboardingStep(3, "Click any text field and speak", done: false)
-                Button("Get started") { hasOnboarded = true }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .disabled(!prefs.microphone || !autoPasteReady)
-                if !prefs.microphone || !autoPasteReady {
-                    Text("Finish steps 1–2 below, then press Get started.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    private func onboardingStep(_ number: Int, _ text: String, done: Bool) -> some View {
-        HStack(spacing: 8) {
-            if done {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            } else {
-                Text("\(number)").font(.caption.bold()).foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
-                    .overlay(Circle().stroke(Color.secondary, lineWidth: 1))
-            }
-            Text(text).font(.callout)
         }
     }
 

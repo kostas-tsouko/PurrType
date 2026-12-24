@@ -59,7 +59,7 @@ cloud engine mode and is gated by local deterministic checks.
 | `Sounds.swift` | Start/stop chimes via macOS system sounds; Settings toggle, default on |
 | `Vocabulary.swift`, `WordEditor.swift` | Voice keyword replacements (heard → written) |
 | `Destination.swift`, `PastePolicy.swift` | Focused-field detection, paste transport, safety policy |
-| `Island.swift`, `Motion.swift`, `Bubble.swift`, `Views.swift`, `Keys.swift` | Cat island UI, copy bubble, settings, hotkeys |
+| `Island.swift`, `Motion.swift`, `Bubble.swift`, `Views.swift`, `Keys.swift` | Cat island UI, copy bubble, 3-step first-run onboarding (OnboardingView), settings with collapsed More options/Advanced, hotkeys |
 
 Tests: `test.swift` (unit fixtures), `Tests/ProseCleanup.swift` (production
 cleanup), `Tests/ReliabilityTests.swift` (stream/flow mocks),
