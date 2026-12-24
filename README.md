@@ -1,6 +1,16 @@
-# PurrType
+<div align="center">
+  <img src="docs/images/logo.png" alt="PurrType pixel cat" width="130"/>
+  <h1>PurrType</h1>
+  <p><strong>Private, local-first voice dictation for Mac.</strong><br/>
+  Speak naturally — PurrType transcribes <strong>on your Mac</strong> with Mistral Voxtral,<br/>
+  cleans the text, and pastes it into any app. A purple pixel cat confirms it's listening.</p>
+</div>
 
-Private, local-first voice dictation for Mac. Speak naturally — PurrType transcribes **on your Mac** with Mistral Voxtral, cleans the text, and pastes it into any app. A purple pixel cat confirms it's listening.
+![PurrType's recording island on a Mac desktop](docs/images/island.png)
+
+| 1. Speak | 2. Clean | 3. Paste |
+| --- | --- | --- |
+| Press the hotkey and talk naturally — fillers and all | Hesitation fillers removed, punctuation and paragraphs tidied — your wording untouched | Text lands in whatever field you clicked; terminals and password fields are always refused |
 
 ## What it does
 
