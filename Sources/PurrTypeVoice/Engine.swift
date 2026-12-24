@@ -114,7 +114,7 @@ enum CloudConfig {
             if let value = env[name], !value.isEmpty { return value }
         }
         #if os(macOS)
-        return keychainKey
+        return cachedKeychainKey
         #else
         return nil
         #endif
@@ -124,12 +124,41 @@ enum CloudConfig {
 
     #if os(macOS)
     // Generic-password item in the login Keychain, service = bundle ID.
-    // The stable "PurrType Local Signing" identity keeps this item
-    // readable across rebuilds.
+    // Saved under the stable "PurrType Local Signing" identity with an
+    // explicit app-trust ACL, so reads do not prompt for a password.
     private static let keychainService = "local.purrtype.mac"
     private static let keychainAccount = "mistral-api-key"
 
-    static var hasStoredKey: Bool { keychainKey != nil }
+    // SecItemCopyMatching is synchronous and can block on a Keychain
+    // prompt (locked keychain, ACL mismatch). It is called from MainActor
+    // code during dictation, so an uncached read froze the whole app
+    // mid-take until the user killed it. Cache the result: the first read
+    // happens at launch/refresh, every later isConfigured/hasStoredKey
+    // call is a memory read. Invalidated by saveKey/clearKey.
+    private final class KeyCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: String??
+        func get(_ load: () -> String?) -> String? {
+            lock.lock()
+            defer { lock.unlock() }
+            if let value { return value }
+            let loaded = load()
+            value = loaded
+            return loaded
+        }
+        func invalidate() {
+            lock.lock()
+            value = nil
+            lock.unlock()
+        }
+    }
+    private static let keyCache = KeyCache()
+
+    static var hasStoredKey: Bool { cachedKeychainKey != nil }
+
+    private static var cachedKeychainKey: String? {
+        keyCache.get { keychainKey }
+    }
 
     private static var keychainKey: String? {
         let query: [String: Any] = [
@@ -156,7 +185,9 @@ enum CloudConfig {
             kSecAttrAccount as String: keychainAccount,
             kSecValueData as String: Data(trimmed.utf8)
         ]
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        let ok = SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        keyCache.invalidate()
+        return ok
     }
 
     static func clearKey() {
@@ -166,6 +197,7 @@ enum CloudConfig {
             kSecAttrAccount as String: keychainAccount
         ]
         SecItemDelete(query as CFDictionary)
+        keyCache.invalidate()
     }
     #endif
 
