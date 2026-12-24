@@ -79,6 +79,24 @@ func processorChecks() async {
                                           engine: .cloud, polishEnabled: true, cloudConfigured: true,
                                           polish: { _ in called = true; return "x" })
     precondition(!called, "verbatim mode must never polish")
+
+    // Character-exact validation through the full processor with injected
+    // polish responses: the four adversarial rewrites (dropped sign,
+    // dropped operator, verb "like" deleted via the parenthetical budget,
+    // dropped vocative comma) must never be delivered — either the gate
+    // skips the call or the validator rejects and Clean output is kept.
+    for (raw, unsafe) in [
+        ("Um, set the offset to -1.", "Set the offset to 1."),
+        ("Um, use x * 2.", "Use x 2."),
+        ("I like coffee, like, tea.", "I coffee, like, tea."),
+        ("Um, let's eat, Grandma.", "Let's eat Grandma.")
+    ] {
+        let result = await TranscriptProcessor.process(raw: raw, mode: "cleanup", vocabulary: vocab,
+                                                       engine: .cloud, polishEnabled: true, cloudConfigured: true,
+                                                       polish: { _ in unsafe })
+        precondition(result.polishVerdict?.accepted != true, "unsafe rewrite must not be accepted: \(raw)")
+        precondition(result.text != unsafe, "unsafe rewrite must never be delivered: \(raw)")
+    }
     print("Transcript processor checks passed.")
 }
 

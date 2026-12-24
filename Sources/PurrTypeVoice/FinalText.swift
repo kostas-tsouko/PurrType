@@ -27,6 +27,16 @@ enum LiteralText {
         return true
     }
 
+    // UTF-16 ranges of protected literal spans (code, URLs, quotes,
+    // identifiers, command lines). Polish validation uses these to keep
+    // filler detection out of literal text — a filler word inside quotes
+    // or a command argument is never deletable.
+    static func protectedRanges(_ text: String) -> [NSRange] {
+        let ns = text as NSString
+        return protected.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            .map { $0.range }
+    }
+
     static func transform(_ input:String, commands:Bool, preserveSpokenLiterals:Bool = false, _ render:(String)->String) -> String {
         guard !input.contains("\u{e000}") else { return input }
         var values = [String]()
@@ -142,26 +152,37 @@ enum ContentCheck {
     private static let presentationCues: Set<String> =
         Set((globalDrops + structuredDrops + Array(startDrops)).flatMap { tokens($0) })
 
-    // MARK: Cloud polish rewrite validation (conservative, semantic)
+    // MARK: Cloud polish rewrite validation (conservative, character-exact)
     //
-    // Retention percentages cannot see meaning: dropping "only" from
-    // "only send the report to alice…" keeps 91% of words while removing
-    // the restriction, and dropping "unless" inverts a condition. Polish
-    // rewrites are therefore accepted only when the output equals the
-    // input with zero or more explicitly recognized filler occurrences
-    // removed — nothing else:
-    //   1. Filler-deletion-only walk — every input token either matches
-    //      the next output token in order or is a recognized filler
-    //      occurrence. Hesitation vocalizations (um, uh, ähm, erm, ah,
-    //      hm…) are deletable anywhere they appear as standalone words;
-    //      discourse markers (okay, so, well, honestly, like, you know,
-    //      i mean…) only when wrapped by sentence punctuation on both
-    //      sides. Every substantive word — only, unless, if, must,
-    //      names, numbers, repetitions, self-corrections — must survive
-    //      in order, duplicates counted.
-    //   2. Sentence-terminal punctuation (. ! ? …) must match exactly.
-    //   3. Literals (code, URLs, identifiers, quotes) exact-match.
-    //   4. Protected facts — numbers, negations, names and restrictive
+    // Token walks and retention percentages cannot see meaning: dropping
+    // "only" keeps 91% of words, a word multiset cannot tell the verb
+    // "like" from the parenthetical ", like,", and tokenizers skip
+    // operators ("x * 2" → "x 2") and signs ("-1" → "1"). Polish rewrites
+    // are therefore accepted only when the output equals the input with
+    // zero or more explicitly recognized filler occurrences deleted at
+    // their ORIGINAL positions — compared character by character, so
+    // punctuation, casing, operators, signs, numbers and whitespace must
+    // all survive exactly:
+    //   1. Position-tracked deletion spans — each recognized filler
+    //      occurrence contributes candidate deletion spans at its exact
+    //      character range (the word plus any adjacent separator
+    //      characters the model may remove with it: spaces, tabs, commas,
+    //      semicolons, colons — never newlines or sentence terminals).
+    //      Hesitations (um, uh, ähm, erm, ah, hm…) are deletable anywhere
+    //      standalone; discourse markers (okay, so, well, honestly, like,
+    //      you know, i mean…) only when punctuation-parenthetical.
+    //      Occurrences inside protected literals (code, URLs, quotes,
+    //      identifiers, command lines) are never deletable, and a word
+    //      earns a deletion budget only at the positions where it was
+    //      recognized — the verb "like" is never deletable because ", like,"
+    //      appears elsewhere.
+    //   2. Character-exact walk — every input character either matches the
+    //      next output character or falls inside a skipped candidate span;
+    //      any other difference (dropped sign, operator, comma, casing
+    //      change, reordering, invention) fails.
+    //   3. Sentence-terminal punctuation (. ! ? …) must match exactly.
+    //   4. Literals (code, URLs, identifiers, quotes) exact-match.
+    //   5. Protected facts — numbers, negations, names and restrictive
     //      modifiers, all-or-nothing, multiset.
     // When preservation cannot be established, the rewrite is rejected
     // and the deterministic Clean output is kept.
@@ -209,71 +230,126 @@ enum ContentCheck {
         #"(?i)(?:(?<=^)|(?<=[,;.!?]\s))\s*(okay|ok|so|well|honestly|basically|actually|like|you know|i mean)(?=\s*[,;.!?]|\s*$)"#)
     private static let terminalsPattern = try! NSRegularExpression(pattern: #"[.!?…]+"#)
 
-    // Multiset of filler occurrences that may be deleted, keyed by
-    // space-joined lowercased tokens ("um", "you know"). Hesitations are
-    // deletable anywhere they appear as standalone words; discourse
-    // markers only when wrapped by sentence punctuation on both sides.
-    private static func deletableFillerBudget(_ input: String) -> [String: Int] {
-        var budget: [String: Int] = [:]
+    // A recognized filler occurrence at its ORIGINAL character position.
+    // wordStart/wordEnd are UTF-16 offsets of the filler word itself;
+    // leadLen/trailLen count the separator characters immediately around
+    // it that a rewrite may remove together with the word.
+    private struct FillerOccurrence {
+        let wordStart: Int
+        let wordEnd: Int
+        let leadLen: Int
+        let trailLen: Int
+    }
+
+    // Separators a deletion span may extend over: space, tab, comma,
+    // semicolon, colon. Never newlines (paragraphs are meaningful) and
+    // never sentence terminals (. ! ? … are verified separately).
+    private static func isSpanSeparator(_ u: unichar) -> Bool {
+        u == 32 || u == 9 || u == 44 || u == 59 || u == 58
+    }
+
+    // Maximum separator units a span may extend on one side — keeps the
+    // candidate grid small and rejects pathological separator runs.
+    private static let maxSpanExtension = 4
+
+    // All recognized filler occurrences with their exact positions.
+    // Hesitations are deletable anywhere they appear as standalone words;
+    // discourse markers only when wrapped by sentence punctuation on both
+    // sides. Occurrences overlapping protected literals are excluded — a
+    // filler word inside quotes, code or a command argument is content.
+    private static func fillerOccurrences(_ input: String) -> [FillerOccurrence] {
         let ns = input as NSString
         let full = NSRange(location: 0, length: ns.length)
+        let literalRanges = LiteralText.protectedRanges(input)
+        func makeOccurrence(wordRange: NSRange) -> FillerOccurrence? {
+            guard wordRange.location != NSNotFound else { return nil }
+            for literal in literalRanges where NSIntersectionRange(wordRange, literal).length > 0 {
+                return nil
+            }
+            var lead = 0
+            while lead < maxSpanExtension,
+                  wordRange.location - lead - 1 >= 0,
+                  isSpanSeparator(ns.character(at: wordRange.location - lead - 1)) { lead += 1 }
+            var trail = 0
+            while trail < maxSpanExtension,
+                  wordRange.location + wordRange.length + trail < ns.length,
+                  isSpanSeparator(ns.character(at: wordRange.location + wordRange.length + trail)) { trail += 1 }
+            return FillerOccurrence(wordStart: wordRange.location,
+                                    wordEnd: wordRange.location + wordRange.length,
+                                    leadLen: lead, trailLen: trail)
+        }
+        var found: [FillerOccurrence] = []
         for match in hesitationPattern.matches(in: input, range: full) {
-            let word = ns.substring(with: match.range).lowercased()
-            budget[word, default: 0] += 1
+            if let occurrence = makeOccurrence(wordRange: match.range) { found.append(occurrence) }
         }
         for match in discoursePattern.matches(in: input, range: full) {
-            let phrase = ns.substring(with: match.range(at: 1)).lowercased()
-                .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-            budget[phrase, default: 0] += 1
+            if let occurrence = makeOccurrence(wordRange: match.range(at: 1)) { found.append(occurrence) }
         }
-        return budget
+        return found
     }
 
     // Number of recognized filler occurrences in the text that polish may
-    // legitimately delete — the same budget the validator walks. Used as
-    // the deterministic polish-call gate: when this is zero there is
-    // nothing safe for the text model to remove, so the cloud call is
-    // skipped (no cost, and clean dictations never touch the text model).
+    // legitimately delete — counted at their original positions, excluding
+    // literals. Used as the deterministic polish-call gate: when this is
+    // zero there is nothing safe for the text model to remove, so the
+    // cloud call is skipped (no cost, and clean dictations never touch
+    // the text model).
     static func deletableFillerCount(_ input: String) -> Int {
-        deletableFillerBudget(input).values.reduce(0, +)
+        fillerOccurrences(input).count
     }
 
     // True when output is exactly input with zero or more recognized
-    // filler occurrences deleted. Every other token — substantive words,
-    // duplicates, order — must be identical. Inventions, reordering and
-    // any substantive deletion all fail here.
+    // filler occurrences deleted at their original positions — compared
+    // CHARACTER by character. Every input character either matches the
+    // next output character or falls inside a candidate deletion span
+    // (the occurrence's word plus any adjacent separators, in any
+    // combination). Any other difference — dropped sign, operator, comma
+    // or casing change, reordering, invention, substantive deletion —
+    // fails. A meaningful occurrence of a word is never deletable just
+    // because the same word appears elsewhere as a filler: spans exist
+    // only at the positions where the occurrence was recognized.
     static func fillerDeletionOnly(_ input: String, _ output: String) -> Bool {
-        let source = tokens(input)
-        let produced = tokens(output)
-        var budget = deletableFillerBudget(input)
-        func skip(_ i: Int) -> Int? {
-            if i + 1 < source.count {
-                let phrase = source[i] + " " + source[i + 1]
-                if let left = budget[phrase], left > 0 {
-                    budget[phrase] = left - 1
-                    return i + 2
+        guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let ns = input as NSString
+        let out = output as NSString
+        let inputLength = ns.length
+        let outputLength = out.length
+        // Candidate deletion spans, grouped by their start offset: each
+        // occurrence contributes (leadLen+1)×(trailLen+1) spans covering
+        // every combination of adjacent separators taken or left in place.
+        var spanEndsAt: [Int: [Int]] = [:]
+        for occurrence in fillerOccurrences(input) {
+            for takeLead in 0...occurrence.leadLen {
+                for takeTrail in 0...occurrence.trailLen {
+                    let start = occurrence.wordStart - takeLead
+                    let end = occurrence.wordEnd + takeTrail
+                    guard start >= 0, start < end, end <= inputLength else { continue }
+                    spanEndsAt[start, default: []].append(end)
                 }
             }
-            if let left = budget[source[i]], left > 0 {
-                budget[source[i]] = left - 1
-                return i + 1
+        }
+        // Iterative DFS over (input offset, output offset): advance on
+        // equal characters, or skip a candidate span on the input side.
+        // Iterative, not recursive — long dictations must not blow the
+        // stack. Reaching the end of both strings means the output is
+        // exactly the input minus permitted spans.
+        var visited = Set<UInt64>()
+        var stack = [(0, 0)]
+        while let (i, j) = stack.popLast() {
+            if i == inputLength && j == outputLength { return true }
+            let key = UInt64(i) << 32 | UInt64(j)
+            if visited.contains(key) { continue }
+            visited.insert(key)
+            if visited.count > 2_000_000 { return false }   // pathological input: reject
+            if i < inputLength && j < outputLength,
+               ns.character(at: i) == out.character(at: j) {
+                stack.append((i + 1, j + 1))
             }
-            return nil
-        }
-        var i = 0
-        for token in produced {
-            while i < source.count && source[i] != token {
-                guard let next = skip(i) else { return false }
-                i = next
+            if let ends = spanEndsAt[i] {
+                for end in ends { stack.append((end, j)) }
             }
-            guard i < source.count else { return false }
-            i += 1
         }
-        while i < source.count {
-            guard let next = skip(i) else { return false }
-            i = next
-        }
-        return true
+        return false
     }
 
     // Sentence-terminal punctuation must appear in the same sequence — a

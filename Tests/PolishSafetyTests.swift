@@ -148,6 +148,52 @@ func polishSafetyChecks() {
         precondition(!verdict.accepted, "substantive 'like' deletion must be rejected")
     }
 
+    // Character-exact validation: signs, operators, punctuation and
+    // position-tracked deletions. Each of these was ACCEPTED by the old
+    // token walk (tokenizers skip '-' and '*', and the filler budget was
+    // a position-blind word multiset); all must now be rejected.
+    do {
+        // Dropped minus sign — the old tokenizer skipped '-', so "-1"
+        // and "1" looked identical.
+        let verdict = ContentCheck.judgePolish("Um, set the offset to -1.", "Set the offset to 1.")
+        precondition(!verdict.fillersOnly, "dropped sign must fail the character-exact walk")
+        precondition(!verdict.accepted, "dropped minus sign must be rejected")
+    }
+    do {
+        // Dropped operator — '*' was not in the tokenizer's operator class.
+        let verdict = ContentCheck.judgePolish("Um, use x * 2.", "Use x 2.")
+        precondition(!verdict.fillersOnly, "dropped operator must fail the character-exact walk")
+        precondition(!verdict.accepted, "dropped operator must be rejected")
+    }
+    do {
+        // Position tracking: the verb "like" was deleted spending the
+        // budget earned by the parenthetical ", like," elsewhere in the
+        // same sentence. Spans now exist only at recognized positions.
+        let verdict = ContentCheck.judgePolish("I like coffee, like, tea.", "I coffee, like, tea.")
+        precondition(!verdict.fillersOnly, "a meaningful occurrence must not spend another occurrence's budget")
+        precondition(!verdict.accepted, "deleting the verb 'like' must be rejected")
+    }
+    do {
+        // Vocative comma — punctuation beyond sentence terminals is now
+        // character-exact as well.
+        let verdict = ContentCheck.judgePolish("Um, let's eat, Grandma.", "Let's eat Grandma.")
+        precondition(!verdict.fillersOnly, "dropped comma must fail the character-exact walk")
+        precondition(!verdict.accepted, "dropped vocative comma must be rejected")
+    }
+    do {
+        // Filler inside a quoted literal is content, never deletable.
+        let verdict = ContentCheck.judgePolish("the word \"um\" stays in quotes", "the word \"\" stays in quotes")
+        precondition(!verdict.literals, "filler inside quotes must fail literal preservation")
+        precondition(!verdict.fillersOnly, "filler inside quotes must not be deletable")
+        precondition(!verdict.accepted, "deleting quoted content must be rejected")
+    }
+    do {
+        // Filler inside a command argument is content, never deletable.
+        let verdict = ContentCheck.judgePolish("please run git commit -m um now", "please run git commit -m now")
+        precondition(!verdict.literals, "filler in a command argument must fail literal preservation")
+        precondition(!verdict.accepted, "deleting a command argument must be rejected")
+    }
+
     // Positive controls — clearly identifiable filler removal is accepted.
     do {
         // Hesitation vocalizations anywhere.
