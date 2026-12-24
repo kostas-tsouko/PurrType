@@ -50,6 +50,7 @@ deliberately kept distinct: a green suite does not prove these pass.
 
 ## Cloud engine (needs a Mistral API key)
 
+- [ ] **Cloud menu readiness** — Select Cloud with a valid key and restart. With the local model unloaded, verify Start dictation is enabled. Start from the menu, finish in a blank document, then repeat with the shortcut. Verify Mic test is available with microphone permission.
 - [ ] **Cloud take happy path**: cloud mode with key; dictate. Expected: fast
   transcript; "Cloud · Voxtral 3.1" shown in the menu.
 - [ ] **Network drop mid-take**: start a cloud take, disable Wi-Fi while

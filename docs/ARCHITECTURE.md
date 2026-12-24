@@ -1,6 +1,6 @@
 # PurrType architecture reference
 
-Deeper companion to `AGENTS.md`. Read `AGENTS.md` first.
+Start with the [development guide](DEVELOPMENT.md) and [case studies](ENGINEERING.md).
 
 ## 1. Audio → transcript
 
@@ -137,9 +137,9 @@ exact-literal option.
   (`saveKey`/`clearKey`/`hasStoredKey`). Finder launches never inherit
   shell env, so distributed builds use the Keychain entry.
 - Explicit `cloud` mode unloads the on-device model (`Speech.unload()`,
-  ~3 GB freed); a failed cloud take reloads on demand and falls back
+  memory savings vary); a failed cloud take reloads on demand and falls back
   automatically with a Settings feedback note. Auto mode keeps the local
-  model loaded so the fallback is instant; unloading it after a successful
+  model loaded to reduce fallback latency; unloading it after a successful
   cloud take is a future refinement.
 - `CloudSpeech.dictate` implements the realtime WebSocket protocol (verified
   against the live API, December 2026): TEXT frames only — the server ignores
@@ -152,9 +152,7 @@ exact-literal option.
   `CloudFailure` with the buffered 16 kHz samples; Voice replays them through
   `Speech.dictateBuffered` (same `DictationStream` pipeline). Failures before
   the first chunk carry nil and fall back via the untouched stream.
-- Measured on the dev machine (M1, 8 GB): cloud post-stop 0.22–0.27 s on
-  4.5–26 s clips vs local ~1.3 s floor; connect 0.6–1.1 s overlaps the
-  user's speech.
+- See [benchmarks and measurement scope](BENCHMARKS.md).
 
 ## 7. Diagnostics & crash reporting
 
@@ -168,7 +166,7 @@ exact-literal option.
 - `DiagnosticsReport` assembles version, macOS, machine model, RAM,
   permission states, engine state, timing stats and the ring into a report;
   Export writes it to the Desktop, Copy puts it on the clipboard. Explicit
-  user action only; never transcript content or audio.
+  user action only. Reports omit local crash file contents.
 
 ## 8. Cloud AI polish (opt-in)
 
@@ -250,24 +248,6 @@ measured on a real passage: 0.32 as intended vs 0.17 as transcribed
 fundamentally fragile; the deterministic gate has no thresholds to tune.
 Diagnostics logs the removable-filler count and the verdict fields.
 
-## 10. Product decisions (recorded Dec 2026)
+## 10. Prompt formatting
 
-- **Tiers:** one codebase, two builds. Free target (public repo at
-  showcase time): local model, custom keywords, conservative cleanup,
-  cloud mode with the user's own Mistral key (Keychain field in Settings).
-  Pro target (private): themes/cats, more languages, longer takes, and
-  embedded cloud access for non-programmers — which requires a proxy
-  server holding the Mistral key with per-user licenses and caps; never
-  embed a raw key in a shipped binary. Repo split (public core+free /
-  private pro) happens at showcase time; until then both targets live in
-  this private repo.
-- **Privacy posture** (see PRIVACY.md): audio RAM-only, never disk;
-  transcripts RAM + system clipboard; voice keywords stay plaintext in
-  UserDefaults (keep + disclose — user choice, low-sensitivity data,
-  FileVault recommended); API key in Keychain; diagnostics metrics-only,
-  exported only on explicit user action.
-- **No Smart formatter:** A/B evals (blind judges, order-swapped) showed
-  no defensible answer-quality win from prompt structuring; all
-  Smart/Markdown/XML formatter code was purged (recoverable from git
-  history). Do not rebuild it. Sell: fast local dictation, clean readable
-  text, privacy — never claim answer-quality or token-savings gains.
+Blind, order-swapped comparisons did not establish a reliable answer-quality gain from Markdown or XML restructuring. Clean mode focuses on conservative prose cleanup. See [privacy](../PRIVACY.md) for storage and cloud processing.

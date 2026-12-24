@@ -1,61 +1,51 @@
 <div align="center">
-  <img src="docs/images/logo.png" alt="PurrType pixel cat" width="130"/>
+  <img src="docs/images/logo.png" alt="PurrType pixel cat" width="104"/>
   <h1>PurrType</h1>
-  <p><strong>Private, local-first voice dictation for Mac.</strong><br/>
-  Speak naturally — PurrType transcribes <strong>on your Mac</strong> with Mistral Voxtral,<br/>
-  cleans the text, and pastes it into any app. A purple pixel cat confirms it's listening.</p>
+  <p>Voice dictation for Apple silicon Macs. Runs locally by default.</p>
 </div>
 
-![PurrType's recording island on a Mac desktop](docs/images/island.png)
+Click a text field, hold **Control + Option + Space**, speak, then release to paste. The purple cat shows when the microphone is listening.
 
-| 1. Speak | 2. Clean | 3. Paste |
+[![Watch PurrType dictate a debugging prompt into Apple Notes](docs/images/purrtype-preview.gif)](docs/images/purrtype-demo.mp4)
+
+[Watch the 20-second demo with sound](docs/images/purrtype-demo.mp4) · Cloud 3.1 in Apple Notes. The dictation footage is sped up to match the added voiceover. The paste plays at normal speed.
+
+## Features
+
+- **Clean** removes common hesitations and tidies punctuation and paragraphs. **Verbatim** skips cleanup.
+- **Voice keywords** let you supply preferred spellings for names and technical terms.
+- **Delivery** uses macOS Accessibility and the clipboard. Review important text before sending. Optional unverified paste can target a sensitive field.
+
+## Install from source
+
+Development build for macOS 14 or later on Apple silicon. Install Xcode with Swift 6.3 or later and quit any running copy of PurrType.
+
+```sh
+git clone https://github.com/kostas-tsouko/PurrType.git
+cd PurrType
+bash run.sh
+```
+
+The script tests, builds, locally signs and installs the app in `~/Applications`. The build is unnotarized. Grant Microphone access to dictate and Accessibility access for automatic paste. The first local model download is about 3.15 GB. See [development setup](docs/DEVELOPMENT.md).
+
+## Choose an engine
+
+| Mode | Where speech goes | Requirements |
 | --- | --- | --- |
-| Press the hotkey and talk naturally — fillers and all | Hesitation fillers removed, punctuation and paragraphs tidied — your wording untouched | Text lands in whatever field you clicked; terminals and password fields are always refused |
+| On this Mac (default) | Voxtral Mini 4B Realtime via MLX | Works offline after model setup |
+| Cloud 3.1 | Mistral receives audio and vocabulary hints | Internet and your Mistral API key |
+| Auto | Local unless memory pressure is high and you have approved cloud use | Saves your choice for future sessions |
 
-### Watch PurrType in action
+Optional AI polish can send cleaned text to Mistral on cloud takes. PurrType checks proposed changes locally. See [privacy and data handling](PRIVACY.md).
 
-[![PurrType dictating a debugging prompt into Apple Notes](docs/images/purrtype-preview.gif)](docs/images/purrtype-demo.mp4)
+## Performance and engineering
 
-[Watch the full 20-second demo with sound](docs/images/purrtype-demo.mp4)
+[Benchmarks](docs/BENCHMARKS.md) · [Engineering case studies](docs/ENGINEERING.md) · [Architecture](docs/ARCHITECTURE.md)
 
-This recording shows Cloud 3.1 in Apple Notes. The dictation is sped up to match the added Mac voiceover. The paste plays at normal speed.
+## Testing and contributing
 
-## What it does
-
-- **On-device transcription** — Voxtral Mini 4B Realtime (4-bit) via MLX Audio Swift. Audio never leaves your Mac. No account, no subscription, works offline.
-- **Clean mode** — removes hesitation fillers (um, uh, ähm…), tidies punctuation and paragraphs, and keeps your wording, repetitions, negations and self-corrections exactly as dictated.
-- **Verbatim mode** — every word exactly as transcribed.
-- **Auto-paste everywhere** — text lands in whatever field you clicked (Accessibility, with a ⌘V fallback). Terminals and password fields are always refused.
-- **Voice keywords** — teach it your words once ("purr type" → "PurrType"); replacements apply everywhere.
-- **Optional cloud mode** — Voxtral 3.1 realtime for memory-restricted Macs, using your own Mistral API key (stored in the Keychain). Includes an opt-in **AI polish** for sloppy dictations — kept only if local checks confirm, character by character, that the rewrite deleted nothing but recognized filler occurrences at their original positions (hesitations like "um" anywhere; discourse markers like "honestly" only when set off by punctuation, never inside quotes or code), with every other character — words, punctuation, casing, operators, signs, numbers — surviving exactly. Anything else — rewording, reordering, dropped words like "only" or "unless", changed numbers, signs or names, dropped commas — falls back to the normal Clean output. The checks are strictly conservative but cannot guarantee meaning preservation in every case — review important dictations. Normal dictations never touch the cloud text model at all.
-- **Diagnostics** — metrics-only, exported only by you; crash capture; Report-issue button.
-
-## Example
-
-You say:
-
-> "Um, I need you to fix the login page. The first issue is that, uh, the button does not work. The second issue is that the validation message is missing. Make sure you don't change the backend, and don't add any new dependencies."
-
-You get:
-
-> "I need you to fix the login page. The first issue is that the button does not work. The second issue is that the validation message is missing. Make sure you don't change the backend, and don't add any new dependencies."
-
-## Privacy
-
-Audio is processed in memory and never written to disk. Transcripts live in RAM and the system clipboard. No telemetry, no analytics, no automatic network calls in local mode. Cloud mode is always opt-in. Full details and the data table: [`PRIVACY.md`](PRIVACY.md).
-
-## Requirements
-
-Apple silicon Mac (developed and tested on a MacBook Air M1 with 8 GB RAM), macOS 14+. Microphone permission for dictation; Accessibility permission for auto-paste.
-
-## Install
-
-This is a development build — locally signed and unnotarized, so macOS Gatekeeper will warn on first open. Build from source with `bash run.sh` (requires Xcode), or use the distributed build when available. Build/test details: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
-
-## Development
-
-Read [`AGENTS.md`](AGENTS.md) first — it maps the source tree, commands and invariants for coding agents. `bash test.sh` runs the deterministic test suite; `bash run.sh` builds, signs and installs the app. Deep reference: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Run `bash test.sh` for deterministic tests. For changes involving the microphone, focus or network, follow [manual verification](docs/MANUAL-VERIFICATION.md). Include reproduction steps and test results in your pull request.
 
 ## License
 
-[BSL 1.1](LICENSE) — personal and non-commercial use is granted; commercial use requires a separate license. See [`LICENSE`](LICENSE) for the full text.
+[Business Source License 1.1](LICENSE). Personal, non-commercial use is permitted. See the license for commercial terms.
