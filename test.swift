@@ -209,16 +209,22 @@ precondition(!ContentCheck.judgePolish("do not send to alice send to bob",
                                        "send to alice do not send to bob").accepted)
 print("Ordered polish validation checks passed.")
 
-// Slop score bands, tuned on real dictation passages (Dec 2026).
-let slopNormal = "I need to fix the login page. The first issue is that the button does not work. The second issue is that the validation message is missing. Make sure you don't change the backend. And don't add any new dependencies."
-precondition(SlopScore.band(slopNormal) == .normal)
-let slopLittle = "Okay, so the app keeps crashing, it keeps crashing every time, I open the settings page, I expected it to open normally. It started after the last update, and honestly, I haven't slept, so like just fix it first, and then we'll see."
-precondition(SlopScore.band(slopLittle) == .little)
-let slopHeavy = "So like the build is failing and I think it's the cast but maybe it's the local file. I haven't slept in three days and my card is sitting in the keyboard. I'm just around the test first. Okay and then we'll see what happens. And also don't touch the backend okay."
-precondition(SlopScore.band(slopHeavy) == .heavy)
-let slopShort = "Hey Alex, can you send me the file?"
-precondition(SlopScore.band(slopShort) == .normal, "short dictations never polish")
-print("Slop score band checks passed.")
+// Polish call gate: the cloud text model is called only when the cleaned
+// text still contains recognized filler occurrences the validator could
+// accept removing. Regression: the old heuristic slop score ran on raw ASR
+// text and skipped real slop dictations after transcription errors mangled
+// the filler words (measured 0.17 vs 0.32 on the same passage).
+let gateClean = "I need to fix the login page. The button does not work."
+precondition(ContentCheck.deletableFillerCount(gateClean) == 0, "clean text must not trigger polish")
+let gateParenthetical = "the app, honestly, keeps crashing every time i open the settings page"
+precondition(ContentCheck.deletableFillerCount(gateParenthetical) == 1, "parenthetical marker must trigger polish")
+let gateHesitation = "um the app keeps crashing"
+precondition(ContentCheck.deletableFillerCount(gateHesitation) == 1, "standalone hesitation must trigger polish")
+let gateMidClause = "and I haven't slept, so just fix it"
+precondition(ContentCheck.deletableFillerCount(gateMidClause) == 0, "mid-clause so is not deletable and must not trigger polish")
+let gateASRMangled = "Am Víab keeps crashing, honestly, every time I open the settings page. It started after the last update and I'm I haven't slept the in three days, well, please just run the test first."
+precondition(ContentCheck.deletableFillerCount(gateASRMangled) == 2, "ASR-mangled slop with parenthetical markers must still trigger polish")
+print("Polish call gate checks passed.")
 
 // Protected facts gate: numbers, negations and names are all-or-nothing.
 precondition(ContentCheck.protectedFactsIntact("we have 200 packages and 3 servers", "we have 200 packages and 3 servers"))

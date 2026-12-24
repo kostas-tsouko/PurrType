@@ -1,9 +1,10 @@
 // Post-transcription processor and delivery router tests. The polish
 // closure is injected, so no network is involved. Covers: Clean/Verbatim
-// piping, local-engine and normal-band polish skipping, polish rejection
-// with Clean fallback, compliant-rewrite acceptance, silent polish failure,
-// and the full delivery-route decision matrix (including focus loss before
-// paste and the opt-in blind fallback gates).
+// piping, local-engine and no-deletable-fillers polish skipping, the
+// ASR-mangled-slop gate regression, polish rejection with Clean fallback,
+// compliant-rewrite acceptance, silent polish failure, and the full
+// delivery-route decision matrix (including focus loss before paste and
+// the opt-in blind fallback gates).
 
 func processorChecks() async {
     let vocab = Vocabulary([])
@@ -23,22 +24,35 @@ func processorChecks() async {
                                           polish: { _ in called = true; return "x" })
     precondition(!called, "local engine must never call polish")
 
-    // Normal band skips the polish call entirely (no cloud text cost).
+    // Clean text with no deletable fillers skips the polish call entirely
+    // (no cloud text cost).
     called = false
     _ = await TranscriptProcessor.process(raw: "I need to fix the login page. The button does not work. Make sure you don't change the backend.",
                                           mode: "cleanup", vocabulary: vocab, engine: .cloud,
                                           polishEnabled: true, cloudConfigured: true,
                                           polish: { _ in called = true; return "x" })
-    precondition(!called, "normal band must skip the polish call")
+    precondition(!called, "text without deletable fillers must skip the polish call")
+
+    // Regression: ASR-mangled slop — fillers mis-transcribed ("Um, the app"
+    // → "Am Víab") so no exact-match hesitation survives, but parenthetical
+    // markers do. The old heuristic slop score on raw text scored this
+    // 0.17 (band normal) and skipped the call; the deterministic gate must
+    // open because the validator could accept removing those markers.
+    called = false
+    _ = await TranscriptProcessor.process(raw: "Am Víab keeps crashing, honestly, every time I open the settings page. It started after the last update and I'm I haven't slept the in three days, well, please just run the test first.",
+                                          mode: "cleanup", vocabulary: vocab, engine: .cloud,
+                                          polishEnabled: true, cloudConfigured: true,
+                                          polish: { _ in called = true; return "x" })
+    precondition(called, "ASR-mangled slop with parenthetical markers must still trigger polish")
 
     let sloppy = "um the app, honestly, keeps crashing every time i open the settings page"
 
-    // Heavy band: a meaning-changing rewrite is rejected and the Clean
-    // output is kept (fallback).
+    // Deletable fillers remain: a meaning-changing rewrite is rejected and
+    // the Clean output is kept (fallback).
     let rejected = await TranscriptProcessor.process(raw: sloppy, mode: "cleanup", vocabulary: vocab,
                                                      engine: .cloud, polishEnabled: true, cloudConfigured: true,
                                                      polish: { _ in "the settings page keeps crashing and the app" })
-    precondition(rejected.polishVerdict != nil, "polish must run on a heavy-band take")
+    precondition(rejected.polishVerdict != nil, "polish must run when deletable fillers remain")
     precondition(!(rejected.polishVerdict?.accepted ?? true), "reordered rewrite must be rejected")
     precondition(!rejected.text.contains("the settings page keeps"),
                  "rejected rewrite must not replace the Clean output")

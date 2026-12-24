@@ -81,7 +81,7 @@ exact-literal option.
 
 ## 4. Testing map
 
-- `test.sh` concatenation order: `Clean, FinalText, SlopScore, CloudPolisher,
+- `test.sh` concatenation order: `Clean, FinalText, CloudPolisher,
   TranscriptProcessor, DeliveryRouter, Packets, DictationStream, SessionFlow,
   Capture, Motion, Vocabulary, PastePolicy, Engine` + `test.swift` +
   `Tests/*.swift` (alphabetical: DiagnosticsTests, EngineTests,
@@ -173,7 +173,8 @@ exact-literal option.
 ## 8. Cloud AI polish (opt-in)
 
 - Settings toggle `cloudPolish` (default false), shown only in cloud engine
-  mode; never applies in verbatim mode or local engine mode.
+  mode; never applies in verbatim mode or local engine mode. The call itself
+  is gated by the deterministic deletable-filler check (see §9).
 - `CloudPolisher.swift` rewrites the cleaned transcript via
   `mistral-small-latest` chat completions (POST
   `https://api.mistral.ai/v1/chat/completions`, 30 s timeout, silent
@@ -181,8 +182,10 @@ exact-literal option.
   and punctuation-parenthetical discourse markers, keep every other word
   exactly as-is in original order, never reorder/rephrase/add, never
   collapse repetitions, never change numbers, names, negations or
-  sentence-ending punctuation, plus few-shot messages (rewrites +
-  leave-unchanged examples).
+  sentence-ending punctuation, plus few-shot messages (rewrites,
+  leave-unchanged examples, and a stutter case teaching the model that
+  disfluencies and transcription errors are not its to fix — aligned with
+  what the validator can accept).
 - The rewrite replaces the Clean output only if `ContentCheck.judgePolish`
   accepts it — ALL of: `fillerDeletionOnly` (a token walk proving the
   output equals the input with only recognized filler occurrences deleted:
@@ -213,23 +216,28 @@ exact-literal option.
   acceptance rule is purely structural: output must equal input minus
   recognized filler occurrences, nothing else.
 
-## 9. Slop bands (SlopScore.swift)
+## 9. Polish call gate (deterministic)
 
-Local deterministic text scanning, runs solely in cloud mode to decide
-whether the cloud polish call is worth its cost:
+Whether the cloud text model is called at all is decided by
+`ContentCheck.deletableFillerCount` on the **cleaned** text — the same
+filler budget the validator walks (§8):
 
-- Score = min(1, 0.30·filler + 0.40·marker + 0.15·repetition + 0.15·runOn);
-  guard: fewer than 8 words → score 0.
-- Features: hesitation fillers (um, uh, ähm, eh, hm, erm, ah, okay…),
-  tangent/hedging markers ("so like", "honestly", "i think",
-  "and then we'll see"…), repeated 3-word shingles, run-on length.
-- Bands: normal (<0.25) → no cloud text call, Clean output only;
-  little (0.25–0.45) and heavy (≥0.45) → polish call made. The band no
-  longer sets an acceptance threshold — acceptance is decided solely by
-  ContentCheck's filler-deletion-only rule (see §8); the band only
-  controls whether the cloud call happens at all.
-- Thresholds tuned on real passages Dec 2026; Diagnostics logs
-  band+score+retention for retuning from real usage.
+- Count > 0 → polish call made (there is something recognized the rewrite
+  may legitimately delete).
+- Count = 0 → call skipped: no cloud text cost, and clean dictations never
+  touch the text model (the README/PRIVACY promise holds by construction).
+- Gate and validator agree by construction: the gate opens exactly when
+  the validator has something it could accept removing.
+
+This replaced a heuristic slop score (SlopScore.swift, removed Dec 2026)
+that scored raw ASR text with exact-match features (filler word lists,
+marker phrases, repeated shingles, run-on length) and banded at 0.25/0.45.
+It misfired on real dictation: transcription errors mangle filler words
+("Um, the app, uh" → "Am Víab"), destroying the exact-match signals —
+measured on a real passage: 0.32 as intended vs 0.17 as transcribed
+(band normal → call skipped). Heuristic scoring of noisy ASR output is
+fundamentally fragile; the deterministic gate has no thresholds to tune.
+Diagnostics logs the removable-filler count and the verdict fields.
 
 ## 10. Product decisions (recorded Dec 2026)
 

@@ -48,6 +48,13 @@ enum CloudPolisher {
                     "The app keeps crashing, it keeps crashing every time I open settings. Honestly I haven't slept, so just fix it."],
                 ["role": "assistant", "content":
                     "The app keeps crashing, it keeps crashing every time I open settings. Honestly I haven't slept, so just fix it."],
+                // …and one stutter case: disfluencies and transcription
+                // errors are not the polish model's to fix — only the
+                // parenthetical marker is removed, the stutter stays.
+                ["role": "user", "content":
+                    "and I'm I haven't slept the in three days, well, please run the tests"],
+                ["role": "assistant", "content":
+                    "and I'm I haven't slept the in three days, please run the tests"],
                 ["role": "user", "content": text],
             ],
         ]

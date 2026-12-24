@@ -34,7 +34,9 @@ December 2026.
   A `MISTRAL_API_KEY` environment variable can override it for development.
 - If you enable **AI polish** (cloud mode only, off by default), the cleaned
   transcript is additionally sent to a Mistral text model
-  (`mistral-small-latest`) to be rewritten shorter. The rewrite replaces the
+  (`mistral-small-latest`) to be rewritten shorter — but only when the
+  cleaned transcript still contains recognized filler words that can be
+  safely removed; clean dictations never reach the text model. The rewrite replaces the
   Clean output only if local checks confirm it deleted nothing but recognized
   filler occurrences: hesitation sounds ("um", "uh", "ähm"…) may be removed
   anywhere they appear standalone; discourse markers ("okay", "so", "well",

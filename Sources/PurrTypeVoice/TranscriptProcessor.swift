@@ -26,12 +26,18 @@ enum TranscriptProcessor {
         var text = prepared.text
         var verdict: ContentCheck.PolishVerdict?
         if engine == .cloud, mode != "verbatim", polishEnabled, cloudConfigured {
-            // Local slop score (plain text scanning, no model, instant):
-            // decides whether a cloud polish call is worth its cost.
-            // Local engine mode never runs this and never changes output.
-            let band = SlopScore.band(raw)
-            if band == .normal {
-                Diagnostics.event("polish", "skipped band=normal score=\(SlopScore.score(raw))")
+            // Deterministic gate: call the text model only when the cleaned
+            // text still contains recognized filler occurrences that polish
+            // may legitimately delete — the same budget the validator
+            // walks, so gate and validator agree by construction. Clean
+            // dictations skip the call entirely (no cloud text cost).
+            // The old heuristic slop score ran on raw ASR text and misfired:
+            // transcription errors mangle exact-match filler words ("Um, the
+            // app" → "Am Víab"), measured 0.17 vs 0.32 on the same passage,
+            // and real slop dictations were skipped.
+            let removable = ContentCheck.deletableFillerCount(text)
+            if removable == 0 {
+                Diagnostics.event("polish", "skipped no-deletable-fillers")
             } else {
                 do {
                     let polished = try await polish(text)
@@ -44,13 +50,13 @@ enum TranscriptProcessor {
                     let v = ContentCheck.judgePolish(text, polished)
                     verdict = v
                     if v.accepted {
-                        Diagnostics.event("polish", "accepted band=\(band.rawValue) retention=\(v.retention)")
+                        Diagnostics.event("polish", "accepted fillers=\(removable) retention=\(v.retention)")
                         text = polished
                     } else {
-                        Diagnostics.event("polish", "rejected band=\(band.rawValue) fillersOnly=\(v.fillersOnly) ordered=\(v.ordered) retention=\(v.retention) literals=\(v.literals) facts=\(v.facts) terminals=\(v.terminals)")
+                        Diagnostics.event("polish", "rejected fillers=\(removable) fillersOnly=\(v.fillersOnly) ordered=\(v.ordered) retention=\(v.retention) literals=\(v.literals) facts=\(v.facts) terminals=\(v.terminals)")
                     }
                 } catch {
-                    Diagnostics.event("polish", "failed band=\(band.rawValue)")
+                    Diagnostics.event("polish", "failed fillers=\(removable)")
                 }
             }
         }

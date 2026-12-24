@@ -229,6 +229,15 @@ enum ContentCheck {
         return budget
     }
 
+    // Number of recognized filler occurrences in the text that polish may
+    // legitimately delete — the same budget the validator walks. Used as
+    // the deterministic polish-call gate: when this is zero there is
+    // nothing safe for the text model to remove, so the cloud call is
+    // skipped (no cost, and clean dictations never touch the text model).
+    static func deletableFillerCount(_ input: String) -> Int {
+        deletableFillerBudget(input).values.reduce(0, +)
+    }
+
     // True when output is exactly input with zero or more recognized
     // filler occurrences deleted. Every other token — substantive words,
     // duplicates, order — must be identical. Inventions, reordering and
