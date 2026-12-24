@@ -57,3 +57,14 @@ jobs:
             -derivedDataPath "$PWD/.build-xcode" -jobs 2 \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
             build
+
+      # Release pipeline verification without credentials: the dry run
+      # exercises build, assembly, ad-hoc signing, zip + checksums into
+      # dist/dry-run/ (never a production release); the script checks
+      # verify artifact safety — overwrite refusal, dry-run separation,
+      # failed-signing cleanup. No secrets are used or logged.
+      - name: Release pipeline dry run (no credentials)
+        run: DRY_RUN=1 PURRTYPE_SKIP_TESTS=1 bash release.sh
+
+      - name: Release script artifact checks
+        run: bash scripts/test-release.sh

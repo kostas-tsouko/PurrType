@@ -3,15 +3,26 @@
 <plist version="1.0">
 <dict>
 	<!--
-		Hardened runtime enables library validation, which blocks loading
-		unsigned code from inside the bundle. PurrType loads the MLX Audio
-		Swift .bundle/.metallib resources copied into Contents/Resources at
-		runtime, so library validation must be disabled for those loads.
-		Verify on a clean Mac after notarizing; if a future build stops
-		loading bundled code, this entitlement can be removed
-		(PURRTYPE_ENTITLEMENTS=none bash release.sh).
+		Microphone capture under Hardened Runtime. Per Apple's documentation
+		(Entitlements › com.apple.security.device.audio-input), a hardened-
+		runtime app that records audio declares the Audio Input entitlement;
+		NSMicrophoneUsageDescription in Info.plist remains the user-facing
+		purpose string and is still required.
 	-->
-	<key>com.apple.security.cs.disable-library-validation</key>
+	<key>com.apple.security.device.audio-input</key>
 	<true/>
+	<!--
+		NOTE: com.apple.security.cs.disable-library-validation is deliberately
+		NOT set. Evidence from the Release build (see docs/RELEASING.md):
+		otool -L shows the main binary links only system frameworks (MLX is
+		statically linked), and the bundled .bundle products contain data
+		only (metallib, JSON, plists) — no nested Mach-O code — so library
+		validation has nothing to block. If a future notarized build fails to
+		load MLX resources on a clean Mac, re-add the exception explicitly:
+		create a plist with com.apple.security.cs.disable-library-validation
+		= true and pass its path via PURRTYPE_ENTITLEMENTS, after confirming
+		the failure in Console (library validation denial) — do not re-add it
+		preemptively.
+	-->
 </dict>
 </plist>
