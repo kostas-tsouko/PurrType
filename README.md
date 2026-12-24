@@ -12,6 +12,10 @@
 | --- | --- | --- |
 | Press the hotkey and talk naturally — fillers and all | Hesitation fillers removed, punctuation and paragraphs tidied — your wording untouched | Text lands in whatever field you clicked; terminals and password fields are always refused |
 
+*Speak, stop — the cleaned text lands in your field:*
+
+![PurrType demo: the recording island animates while you speak, then the cleaned text appears in the target field](docs/images/demo.gif)
+
 ## What it does
 
 - **On-device transcription** — Voxtral Mini 4B Realtime (4-bit) via MLX Audio Swift. Audio never leaves your Mac. No account, no subscription, works offline.
