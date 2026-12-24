@@ -187,28 +187,39 @@ exact-literal option.
   disfluencies and transcription errors are not its to fix — aligned with
   what the validator can accept).
 - The rewrite replaces the Clean output only if `ContentCheck.judgePolish`
-  accepts it — ALL of: `fillerDeletionOnly` (a token walk proving the
-  output equals the input with only recognized filler occurrences deleted:
+  accepts it — ALL of: `fillerDeletionOnly` (a character-exact walk proving
+  the output equals the input with only recognized filler occurrences
+  deleted at their original positions: each occurrence contributes candidate
+  deletion spans — the word plus adjacent spaces/tabs/commas/semicolons/
+  colons in any combination, never newlines or sentence terminals;
   hesitations like um/uh/ähm anywhere they appear standalone; discourse
   markers like okay/so/well/honestly/like/you know/i mean ONLY when
   punctuation-parenthetical — ambiguous mid-clause uses are never
-  deletable), `sentenceTerminalsMatch` (`.?!…` sequences must match
-  exactly), `LiteralText.preservesLiterals` (code, URLs, identifiers,
-  quoted spans), and `ContentCheck.protectedFactsIntact` — all-or-nothing
-  survival of every number (digits + number words normalized, "three" =
-  "3"), negation, mid-sentence capitalized name, and protected modifiers
-  (only, unless, until, except, before, after, if, when, must, should,
-  may, never, shall, ought, merely, solely). Validation compares the
-  rewrite against the cleaned text the model received. Any failure or
-  polish error keeps the Clean output. Ordered-subsequence and retention
-  are still computed for diagnostics only — percentage gates were removed
-  after they accepted meaning-changing deletions at 91–93% retention
+  deletable; occurrences inside protected literals — code, URLs, quotes,
+  identifiers, command lines via `LiteralText.protectedRanges` — are never
+  deletable, so a meaningful word is never deleted because the same word
+  appears elsewhere as a filler), `sentenceTerminalsMatch` (`.?!…` sequences
+  must match exactly), `LiteralText.preservesLiterals` (code, URLs,
+  identifiers, quoted spans), and `ContentCheck.protectedFactsIntact` —
+  all-or-nothing survival of every number (digits + number words
+  normalized, "three" = "3"), negation, mid-sentence capitalized name, and
+  protected modifiers (only, unless, until, except, before, after, if, when,
+  must, should, may, never, shall, ought, merely, solely). Validation
+  compares the rewrite against the cleaned text the model received. Any
+  failure or polish error keeps the Clean output. Ordered-subsequence and
+  retention are still computed for diagnostics only — percentage gates were
+  removed after they accepted meaning-changing deletions at 91–93% retention
   (dropped "only" / dropped "unless"; regression tests in
   `Tests/PolishSafetyTests.swift`) and would have rejected legitimate
   parenthetical-marker removal at 87.5%. The earlier unique-word
   `coverage` gate was removed after it accepted a recipient-swapping
   rewrite ("do not send to alice send to bob" → "send to alice do not
-  send to bob"). The checks are strictly conservative — they reject any
+  send to bob"). The token walk itself was later replaced by the
+  character-exact walk after it accepted dropped signs ("-1" → "1"),
+  dropped operators ("x * 2" → "x 2"), position-blind word-budget
+  deletions (the verb "like" deleted via the parenthetical ", like,"),
+  and dropped vocative commas ("let's eat, Grandma" → "let's eat
+  Grandma"). The checks are strictly conservative — they reject any
   rewrite whose safety cannot be established — but cannot guarantee
   meaning preservation in every case (documented in README and PRIVACY.md).
 - Prompt instructions steer but the local walk enforces — models cannot

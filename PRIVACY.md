@@ -37,12 +37,14 @@ December 2026.
   (`mistral-small-latest`) to be rewritten shorter — but only when the
   cleaned transcript still contains recognized filler words that can be
   safely removed; clean dictations never reach the text model. The rewrite replaces the
-  Clean output only if local checks confirm it deleted nothing but recognized
+  Clean output only if local checks confirm — character by character, at each
+  filler's original position — that it deleted nothing but recognized
   filler occurrences: hesitation sounds ("um", "uh", "ähm"…) may be removed
   anywhere they appear standalone; discourse markers ("okay", "so", "well",
-  "honestly", "like", "you know", "I mean"…) only when set off by punctuation.
-  Every other word must survive in its original order, sentence-ending
-  punctuation must match exactly, and protected words ("only", "unless",
+  "honestly", "like", "you know", "I mean"…) only when set off by punctuation,
+  and never inside quotes, code or command arguments. Every other character —
+  words, punctuation, casing, operators, signs, numbers — must survive exactly,
+  sentence-ending punctuation must match, and protected words ("only", "unless",
   "until", "except", "before", "after", "if", "when", "must", "should",
   "may", "never"…), numbers, negations, names, code, URLs and quoted text
   must all be intact. Any check failure — or any polish error or timeout —

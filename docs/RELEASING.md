@@ -11,13 +11,26 @@ publishes to `dist/` **only after every required verification succeeds**:
 3. Assembles `PurrType.app` in staging (Info.plist, icon, binary, MLX
    bundles). Fails early if `NSMicrophoneUsageDescription` is missing.
 4. Signs in staging with **Developer ID** + **hardened runtime**
-   (+ entitlements), then `codesign --verify --deep --strict`.
-5. **Notarizes** via `notarytool --wait` (non-zero exit unless Accepted).
+   (+ entitlements), then `codesign --verify --deep --strict`, then
+   **inspects what was actually signed**: the hardened-runtime flag must
+   be present, the embedded entitlements must include
+   `com.apple.security.device.audio-input` and must NOT disable library
+   validation, and production signatures must show
+   `Authority=Developer ID Application` (ad-hoc and local-only identities
+   are refused — early for ad-hoc, after signing for wrong authorities).
+   Entitlements are validated before any build work: a configured file
+   that is missing fails immediately, and production requires the
+   audio-input entitlement in the plist.
+5. **Notarizes** via `notarytool --wait` — non-zero exit unless Accepted,
+   and the output is checked explicitly for `status: Accepted`.
 6. **Staples** the ticket, `stapler validate`, and Gatekeeper `spctl`
    assessment — all in staging.
 7. Re-zips post-staple (so the zip contains the stapled app), writes
-   SHA-256 checksums in staging, then publishes:
-   `dist/PurrType-<version>-<build>.zip` + `.zip.sha256` + app directory.
+   SHA-256 checksums in staging, then publishes app directory → zip →
+   `.sha256` — **the checksum file is written last and acts as the commit
+   marker**: an interrupted publication leaves no `.sha256` and can never
+   be mistaken for a complete release. After publishing, the artifact set
+   completeness and the archive checksum are verified.
 
 **Artifact safety:**
 
@@ -30,10 +43,18 @@ publishes to `dist/` **only after every required verification succeeds**:
 - `DRY_RUN=1` artifacts go to `dist/dry-run/` (separate from production
   `dist/`) with a `NOT-NOTARIZED.txt` marker — a dry run is ad-hoc signed
   and must never be treated as or distributed as a production release.
-- `scripts/test-release.sh` verifies all of the above (13 checks: dry-run
-  separation, overwrite refusal with byte-identical artifacts, deliberate
-  overwrite, failed-signing publishes nothing + staging cleanup, missing
-  identity refused early). It needs no Apple credentials.
+- `PURRTYPE_RELEASE_OUTPUT_DIR` overrides the output directory entirely —
+  used by the test script (and CI) to run fully isolated in a temporary
+  directory without touching `dist/`.
+- `scripts/test-release.sh` verifies all of the above (**24 checks**, no
+  Apple credentials needed): dry-run isolation with verifying checksums,
+  hardened-runtime flag and embedded audio-input entitlement inspection of
+  the signed app, overwrite refusal with byte-identical artifacts,
+  deliberate overwrite, failed signing publishes nothing + staging cleanup
+  inside an isolated TMPDIR (no global globs), missing entitlement file
+  fails immediately, missing/ad-hoc production identities refused early,
+  and existing `dist/` artifacts proven byte-for-byte unchanged via shasum
+  snapshots. It never deletes or writes anything in `dist/`.
 
 Local development signing is untouched — `bash run.sh` remains the dev
 install path with the stable `PurrType Local Signing` identity.
@@ -41,11 +62,13 @@ install path with the stable `PurrType Local Signing` identity.
 ## Validated vs. not validated
 
 - **Validated locally (this repo):** `bash test.sh` (26 groups),
-  `bash scripts/test-release.sh` (13/13), `DRY_RUN=1 bash release.sh`
+  `bash scripts/test-release.sh` (24/24, fully isolated), `DRY_RUN=1 bash release.sh`
   runs the entire pipeline — tests, Release build, bundle assembly,
-  ad-hoc signing with verification, zip, checksums — and exits cleanly.
-  CI (`.github/workflows/ci.yml`) runs the tests, a Release build, a dry-run
-  release and the release-script checks on every push and pull request.
+  ad-hoc signing with verification, entitlement inspection, zip,
+  checksums — and exits cleanly. CI (`.github/workflows/ci.yml`) runs the
+  tests, a Release build, an isolated dry-run release and the isolated
+  release-script checks on every push and pull request, and enforces
+  `Package.resolved` (`git diff --exit-code` after resolve).
 - **NOT validated here (no Apple credentials available):** Developer ID
   signing, notarization, stapling and the Gatekeeper assessment. These
   steps are implemented in `release.sh` but have only been exercised via
@@ -88,7 +111,8 @@ do not enable xtrace — credential values must never appear in logs):
 | `APPLE_NOTARY_KEYCHAIN_PROFILE` | notarytool profile name (recommended) |
 | `APPLE_ID` + `APPLE_ID_PASSWORD` + `APPLE_TEAM_ID` | alternative notarization auth |
 | `APPLE_API_KEY_PATH` + `APPLE_API_KEY_ID` + `APPLE_API_ISSUER_ID` | alternative notarization auth (App Store Connect API key) |
-| `PURRTYPE_ENTITLEMENTS` | entitlements plist path, or `none` (default: `scripts/release-entitlements.plist`) |
+| `PURRTYPE_ENTITLEMENTS` | entitlements plist path (default: `scripts/release-entitlements.plist`); a missing file fails immediately; `none` is dry-run only — production requires `com.apple.security.device.audio-input` |
+| `PURRTYPE_RELEASE_OUTPUT_DIR` | override the output directory (test/CI isolation; never touches `dist/` when set) |
 | `PURRTYPE_RELEASE_OVERWRITE` | `1` = allow replacing an existing release (default: refuse) |
 | `PURRTYPE_SKIP_TESTS` | `1` = skip test.sh (script checks only) |
 | `DRY_RUN` | `1` = ad-hoc sign, skip notarize/staple; artifacts to `dist/dry-run/` with NOT-NOTARIZED marker |
@@ -122,6 +146,13 @@ auto-publishing workflow without explicit authorization.
   deliberately via a custom plist:
   `PURRTYPE_ENTITLEMENTS=/path/to/with-library-validation.plist bash release.sh`
   and document the evidence.
+- **Enforced at release time:** a missing entitlement file fails before
+  any build work; production refuses `PURRTYPE_ENTITLEMENTS=none` and
+  plists without `com.apple.security.device.audio-input = true`; after
+  signing, the script inspects the signed app and dies if the hardened
+  runtime flag is absent, the embedded entitlements lack audio-input, or
+  they disable library validation; production signatures must show
+  `Authority=Developer ID Application`.
 
 ## Verifying a release (clean Mac checklist)
 
@@ -138,6 +169,10 @@ shasum -a 256 -c dist/PurrType-<version>-<build>.zip.sha256
 Then the functional checklist:
 
 - [ ] App launches; no Gatekeeper warning (Developer ID + stapled).
+- [ ] `codesign -dvv` shows `Authority=Developer ID Application: …` and
+      flags including `runtime`; `codesign -d --entitlements :-` shows
+      `com.apple.security.device.audio-input` and no
+      `disable-library-validation`.
 - [ ] Microphone permission prompt appears; grant it; dictation records
       (hardened runtime + audio-input entitlement).
 - [ ] Accessibility permission prompt; grant it; auto-paste works in a
@@ -176,3 +211,19 @@ Hardware-dependent scenarios also live in `docs/MANUAL-VERIFICATION.md`.
   `dist/dry-run/` are ad-hoc and will always warn — they are not releases.
 - **"release already exists — refusing to overwrite"**: intended behavior;
   bump the version in Info.plist or set `PURRTYPE_RELEASE_OVERWRITE=1`.
+- **"entitlement file not found"**: the configured plist path is wrong or
+  the file was moved — fix `PURRTYPE_ENTITLEMENTS` or restore
+  `scripts/release-entitlements.plist`; the script fails before building
+  rather than signing without entitlements.
+- **"production signing identity is not a Developer ID Application"**: the
+  certificate used is ad-hoc, local-only, or a different identity type —
+  set `PURRTYPE_RELEASE_IDENTITY` to the exact Developer ID Application
+  certificate name from `security find-identity -v -p codesigning`.
+- **"signed app is missing com.apple.security.device.audio-input"** or
+  **"hardened runtime flag missing"**: signing did not apply the intended
+  options — check the entitlements plist and that `--options runtime` is
+  in the signing arguments; nothing was published.
+- **"publication incomplete"**: an interrupted publish left a partial
+  artifact set (no `.sha256` commit marker) — remove the partial
+  `PurrType-<version>-<build>` files from `dist/` manually, then re-run;
+  the overwrite refusal otherwise protects them.
